@@ -1,0 +1,2180 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CVM Customer Freeze Waterfall & Dual-POV Analytics (V4.6 Auto-Sync)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+  <style>
+    body { background-color: #f8fafc; color: #0f172a; font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+    .table-scroll { max-height: 520px; overflow: auto; }
+    thead th { position: sticky; top: 0; z-index: 10; background-color: #f1f5f9; }
+    tfoot td { position: sticky; bottom: 0; z-index: 10; background-color: #e2e8f0; font-weight: 700; }
+    .sticky-col { position: sticky; left: 0; z-index: 11; background-color: #ffffff; }
+    thead th.sticky-col { z-index: 15; background-color: #f1f5f9; }
+    tfoot td.sticky-col { z-index: 15; background-color: #e2e8f0; }
+  </style>
+</head>
+<body class="w-full min-h-screen p-3 md:p-5">
+  <div class="w-full space-y-4">
+
+    <!-- Top Navigation & Upload Bar -->
+    <div class="bg-white border border-slate-200 rounded-xl px-5 py-4 shadow-sm flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <div>
+        <div class="flex items-center gap-2.5">
+          <span class="px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider bg-blue-100 text-blue-800 rounded">CVM Analytics V4.6</span>
+          <h1 id="mainHeaderTitle" class="text-lg md:text-xl font-bold text-slate-900">Customer Freeze Waterfall — POV: Frozen Date</h1>
+        </div>
+        <p class="text-xs text-slate-500 mt-1">
+          Unique Key: <b>Customer ID + Frozen Date</b> • Service: <b>CBN Fiber & DirectNet</b> (Exclude IDM) • Separate Waterfall Batch Charts
+        </p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2.5">
+        <button id="syncDriveBtn" onclick="syncFromGoogleDrive(true)" class="bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white text-xs md:text-sm font-semibold px-4 py-2.5 rounded-lg shadow-sm transition flex items-center gap-2">
+          <span id="syncDriveIcon">&#8635;</span>
+          <span id="syncDriveLabel">Sync Google Drive</span>
+        </button>
+        <label class="cursor-pointer bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 text-xs md:text-sm font-semibold px-3.5 py-2.5 rounded-lg shadow-sm transition flex items-center gap-2" title="Fallback jika ingin upload manual dari komputer">
+          <span>+ Upload Lokal (.xlsx)</span>
+          <input type="file" id="fileInput" multiple accept=".xlsx,.xls,.csv" class="hidden" />
+        </label>
+        <button id="copyEmailTopBtn" disabled onclick="copyEmailRichHTML()" class="bg-indigo-600 disabled:bg-slate-300 hover:bg-indigo-700 text-white text-xs md:text-sm font-semibold px-4 py-2.5 rounded-lg shadow-sm transition">
+          Copy Summary ke Body Email
+        </button>
+        <button id="exportBtn" disabled class="bg-emerald-600 disabled:bg-slate-300 hover:bg-emerald-700 text-white text-xs md:text-sm font-semibold px-4 py-2.5 rounded-lg shadow-sm transition">
+          Export Clean Excel
+        </button>
+      </div>
+    </div>
+
+    <!-- Progress / Status Banner -->
+    <div id="statusBar" class="hidden bg-blue-50 border border-blue-200 text-blue-900 text-xs px-4 py-2.5 rounded-lg flex items-center justify-between">
+      <span id="statusText" class="font-medium">Memproses data...</span>
+      <span id="fileBadge" class="font-bold bg-blue-100 px-2.5 py-0.5 rounded">0 File</span>
+    </div>
+
+    <!-- Filter Controls + POV Toggle -->
+    <div class="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-wrap items-end justify-between gap-4">
+      <div class="flex flex-wrap items-center gap-3">
+        <div>
+          <label id="monthFilterLabel" class="block text-[11px] font-bold text-slate-500 uppercase">Periode Bulan (Frozen)</label>
+          <select id="monthFilter" class="mt-1 border border-slate-300 rounded-lg text-xs md:text-sm px-3 py-1.5 bg-white min-w-[140px]">
+            <option value="ALL">All Periods</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold text-slate-500 uppercase">Region Grouping</label>
+          <select id="regionFilter" class="mt-1 border border-slate-300 rounded-lg text-xs md:text-sm px-3 py-1.5 bg-white min-w-[160px]">
+            <option value="ALL">All Regions</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold text-slate-500 uppercase">Vintage Grouping (A–G)</label>
+          <select id="vintageGroupFilter" class="mt-1 border border-slate-300 rounded-lg text-xs md:text-sm px-3 py-1.5 bg-white min-w-[160px]">
+            <option value="ALL">All Vintage Groups</option>
+            <option value="A) 1-3 Month">A) 1-3 Month</option>
+            <option value="B) 4-6 Month">B) 4-6 Month</option>
+            <option value="C) 7-9 Month">C) 7-9 Month</option>
+            <option value="D) 10-12 Month">D) 10-12 Month</option>
+            <option value="E) 1-2 Year">E) 1-2 Year</option>
+            <option value="F) 2-3 Year">F) 2-3 Year</option>
+            <option value="G) > 3 Year">G) &gt; 3 Year</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold text-slate-500 uppercase">Speed Tier (Mbps)</label>
+          <select id="speedFilter" class="mt-1 border border-slate-300 rounded-lg text-xs md:text-sm px-3 py-1.5 bg-white min-w-[140px]">
+            <option value="ALL">All Speeds</option>
+            <option value="≤15 Mbps">≤15 Mbps</option>
+            <option value="20 Mbps">20 Mbps</option>
+            <option value="30 Mbps">30 Mbps</option>
+            <option value="50 Mbps">50 Mbps</option>
+            <option value="75 Mbps">75 Mbps</option>
+            <option value="100 Mbps">100 Mbps</option>
+            <option value="150-300 Mbps">150-300 Mbps</option>
+            <option value="≥500 Mbps*">≥500 Mbps*</option>
+            <option value="Lainnya*">Lainnya*</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold text-slate-500 uppercase">Visit Team (&lt;6m vs &ge;6m)</label>
+          <select id="teamFilter" class="mt-1 border border-slate-300 rounded-lg text-xs md:text-sm px-3 py-1.5 bg-white min-w-[150px]">
+            <option value="ALL">All Teams</option>
+            <option value="SALES">&lt; 6 Bulan (Sales)</option>
+            <option value="SDV">&ge; 6 Bulan (SDV)</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold text-slate-500 uppercase">Service Type</label>
+          <select id="serviceFilter" class="mt-1 border border-slate-300 rounded-lg text-xs md:text-sm px-3 py-1.5 bg-white min-w-[150px]">
+            <option value="ALL">CBN Fiber & DirectNet</option>
+            <option value="CBN FIBER">CBN Fiber Only</option>
+            <option value="DIRECTNET">DirectNet Only</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Global POV Switch -->
+      <div class="flex flex-col items-end gap-1">
+        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Global Perspective Switch</span>
+        <div class="flex items-center gap-1.5 bg-slate-100 p-1 rounded-lg border border-slate-200">
+          <button id="povFrozenBtn" class="px-3 py-1.5 text-xs font-bold rounded-md bg-white text-blue-700 shadow-sm transition">
+            POV: Frozen Date
+          </button>
+          <button id="povChurnBtn" class="px-3 py-1.5 text-xs font-bold rounded-md text-slate-600 hover:text-slate-900 transition">
+            POV: Potential Churn (+30d)
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Active POV Banner -->
+    <div id="povBanner" class="bg-blue-50/70 border border-blue-200 rounded-xl px-4 py-2 text-xs text-blue-900 flex items-center justify-between">
+      <span id="povBannerText"><b>Mode Aktif: POV Frozen Date</b> — Seluruh halaman dikelompokkan berdasarkan bulan masuk <b>Freeze</b>.</span>
+      <span id="povBadge" class="px-2 py-0.5 rounded bg-blue-600 text-white font-bold text-[10px] uppercase">Frozen Date POV</span>
+    </div>
+
+    <!-- MULTI-PAGE NAVIGATION BAR -->
+    <div class="sticky top-0 z-30 bg-white/95 backdrop-blur border border-slate-200 rounded-xl px-3 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center gap-1.5" id="pageNavGroup">
+        <button data-page="page1" class="page-tab px-3.5 py-2 text-xs font-bold rounded-lg bg-blue-600 text-white shadow-sm transition">
+          1. Executive Summary & Tren 3 Bulan
+        </button>
+        <button data-page="page2" class="page-tab px-3.5 py-2 text-xs font-bold rounded-lg text-slate-600 hover:bg-slate-100 transition">
+          2. Waterfall & Grafik per Tahap Batch
+        </button>
+        <button data-page="page3" class="page-tab px-3.5 py-2 text-xs font-bold rounded-lg text-slate-600 hover:bg-slate-100 transition">
+          3. Speed, Vintage & Region
+        </button>
+        <button data-page="page4" class="page-tab px-3.5 py-2 text-xs font-bold rounded-lg text-slate-600 hover:bg-slate-100 transition">
+          4. Cohort Daily & Kurva H+0..H+30
+        </button>
+        <button data-page="page5" class="page-tab px-3.5 py-2 text-xs font-bold rounded-lg text-slate-600 hover:bg-slate-100 transition">
+          5. Email Report Output
+        </button>
+      </div>
+      <button data-page="ALL" class="page-tab px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 transition">
+        Tampilkan Semua Halaman
+      </button>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- PAGE 1: EXECUTIVE SUMMARY (KPI + TREN 3 BULAN)                        -->
+    <!-- ===================================================================== -->
+    <div id="page1" class="dashboard-page space-y-4">
+      <div class="grid grid-cols-2 md:grid-cols-6 gap-3">
+        <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm">
+          <div id="kpiTotalLabel" class="text-[11px] font-semibold text-slate-500 uppercase">Total Bucket Freeze</div>
+          <div id="kpiTotal" class="text-xl font-extrabold text-slate-900 mt-1">0</div>
+          <div class="text-[11px] text-slate-400 mt-0.5">100.0% Base Cohort</div>
+        </div>
+        <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm">
+          <div class="text-[11px] font-semibold text-slate-500 uppercase">Saved (H+0 – H+30)</div>
+          <div id="kpiSaved30" class="text-xl font-extrabold text-emerald-600 mt-1">0</div>
+          <div id="kpiSaved30Pct" class="text-[11px] font-semibold text-emerald-700 mt-0.5">0.0% Save Rate</div>
+        </div>
+        <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm">
+          <div id="kpiRemLabel" class="text-[11px] font-semibold text-slate-500 uppercase">Sisa Freeze (&gt; H+30)</div>
+          <div id="kpiRem30" class="text-xl font-extrabold text-rose-600 mt-1">0</div>
+          <div id="kpiRem30Pct" class="text-[11px] font-semibold text-rose-700 mt-0.5">0.0% Potential Churn</div>
+        </div>
+        <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm">
+          <div class="text-[11px] font-semibold text-slate-500 uppercase">Late Save (&gt; H+30)</div>
+          <div id="kpiLateSave" class="text-xl font-extrabold text-amber-600 mt-1">0</div>
+          <div id="kpiLateSavePct" class="text-[11px] text-slate-500 mt-0.5">0.0% dari Total</div>
+        </div>
+        <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm">
+          <div class="text-[11px] font-semibold text-slate-500 uppercase">Still Unpaid (Open)</div>
+          <div id="kpiUnpaid" class="text-xl font-extrabold text-slate-800 mt-1">0</div>
+          <div id="kpiUnpaidPct" class="text-[11px] text-slate-500 mt-0.5">0.0% Belum Bayar</div>
+        </div>
+        <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm">
+          <div class="text-[11px] font-semibold text-slate-500 uppercase">Open Amount Due</div>
+          <div id="kpiOpenAmt" class="text-base md:text-lg font-extrabold text-slate-900 mt-1">Rp 0</div>
+          <div class="text-[11px] text-slate-400 mt-0.5">Unpaid Exposure</div>
+        </div>
+      </div>
+
+      <div id="secTrend3Mo" class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 pb-4 border-b border-slate-200">
+          <div>
+            <h2 id="trendSectionTitle" class="text-base font-bold text-slate-900">1. Analisa Tren Perbandingan 3 Bulan Terakhir — POV: Frozen Date</h2>
+            <p id="trendSubtitle" class="text-xs text-slate-500">Perbandingan volume freeze, konversi per batch, dan Save Rate antar 3 periode terakhir</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-lg border border-slate-200">
+              <button id="modeFullBtn" class="px-2.5 py-1 text-xs font-bold rounded bg-white text-blue-700 shadow-sm transition">Full Data</button>
+              <button id="modeMtdBtn" class="px-2.5 py-1 text-xs font-bold rounded text-slate-600 hover:text-slate-900 transition">Apple-to-Apple (MTD)</button>
+            </div>
+            <button onclick="copyTableToExcel('trend3MoTable')" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-semibold px-3 py-1.5 rounded-lg border border-emerald-300">
+              Copy Excel
+            </button>
+            <button onclick="copyElementAsImage('secTrend3Mo', 'Tren_3_Bulan')" class="text-xs bg-blue-50 hover:bg-blue-100 text-blue-800 font-semibold px-3 py-1.5 rounded-lg border border-blue-300">
+              Copy Gambar
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 xl:grid-cols-12 gap-4 mt-4">
+          <div class="xl:col-span-7 overflow-x-auto border border-slate-200 rounded-lg">
+            <table id="trend3MoTable" class="w-full text-xs text-right border-collapse">
+              <thead>
+                <tr id="trend3MoHeader" class="bg-slate-100 text-slate-700 border-b border-slate-300"></tr>
+              </thead>
+              <tbody id="trend3MoBody" class="divide-y divide-slate-200"></tbody>
+            </table>
+          </div>
+
+          <div class="xl:col-span-5 flex flex-col justify-between gap-3">
+            <div class="bg-slate-50 border border-slate-200 rounded-lg p-4">
+              <div class="flex items-center gap-2 mb-2">
+                <span class="px-2 py-0.5 text-[10px] font-bold uppercase bg-indigo-100 text-indigo-800 rounded">Executive Insight</span>
+                <h3 class="text-xs font-bold text-slate-800">Ringkasan Kenaikan / Penurunan Tren 3 Bulan</h3>
+              </div>
+              <ul id="insightList" class="space-y-2 text-xs text-slate-700 leading-relaxed list-disc pl-4">
+                <li>Menghubungkan ke Google Drive untuk memuat analisa tren otomatis...</li>
+              </ul>
+            </div>
+            <div class="h-48 border border-slate-200 rounded-lg p-2.5 bg-white">
+              <canvas id="trend3MoChart"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- PAGE 2: WATERFALL FLOW & 6 GRAFIK TERPISAH TIAP TAHAP WATERFALL       -->
+    <!-- ===================================================================== -->
+    <div id="page2" class="dashboard-page hidden space-y-4">
+      <div id="secWaterfall" class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-4 border-b border-slate-200">
+          <div>
+            <h2 id="waterfallTitle" class="text-base font-bold text-slate-900">2A. Top-Down Bucket Waterfall Flow (H+0 sampai H+30) — POV: Frozen Date</h2>
+            <p class="text-xs text-slate-500">Alur penyusutan sisa data di setiap pintu masuk batch operasional</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button onclick="copyTableToExcel('waterfallTable')" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-semibold px-3 py-1.5 rounded-lg border border-emerald-300">
+              Copy Excel
+            </button>
+            <button onclick="copyElementAsImage('secWaterfall', 'Waterfall_Batch_Flow')" class="text-xs bg-blue-50 hover:bg-blue-100 text-blue-800 font-semibold px-3 py-1.5 rounded-lg border border-blue-300">
+              Copy Gambar
+            </button>
+          </div>
+        </div>
+
+        <div id="waterfallCards" class="grid grid-cols-1 md:grid-cols-5 gap-3 my-4"></div>
+
+        <div class="overflow-x-auto border border-slate-200 rounded-lg">
+          <table id="waterfallTable" class="w-full text-xs border-collapse">
+            <thead>
+              <tr class="bg-slate-100 text-slate-700 border-b border-slate-300">
+                <th class="py-2.5 px-3 text-left">Tahap / Batch Operasional</th>
+                <th class="py-2.5 px-3 text-center">Window</th>
+                <th class="py-2.5 px-3 text-right">Masuk Bucket (Sisa)</th>
+                <th class="py-2.5 px-3 text-right">% Sisa dari Total</th>
+                <th class="py-2.5 px-3 text-right">Bayar di Bucket Ini</th>
+                <th class="py-2.5 px-3 text-right">% Conv. Bucket</th>
+                <th class="py-2.5 px-3 text-right">% Kontribusi Total</th>
+                <th class="py-2.5 px-3 text-right">Sisa Keluar Bucket</th>
+              </tr>
+            </thead>
+            <tbody id="waterfallBody" class="divide-y divide-slate-200"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- SECTION 2B: 6 GRAFIK TERPISAH MASING-MASING TAHAP WATERFALL (BUCKET FLOW VS SAVE TREND) -->
+      <div id="secBatchMonthlyChart" class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+        <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 pb-4 border-b border-slate-200">
+          <div>
+            <h3 id="batchTrendTitle" class="text-base font-bold text-slate-900">2B. Grafik Tren Bulanan per Tahap Waterfall (Bucket Flow vs Save & Conversion Rate)</h3>
+            <p class="text-xs text-slate-500">Dipisah per tahap agar tidak bertumpuk: <b>Batang Abu-abu = Sisa Masuk Bucket (Flow)</b> • <b>Batang Berwarna = Saved (Absolut)</b> • <b>Garis Tren = Conversion Rate Bucket (%)</b></p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button onclick="copyElementAsImage('secBatchMonthlyChart', 'Semua_Tahap_Waterfall_Tren')" class="text-xs bg-blue-50 hover:bg-blue-100 text-blue-800 font-semibold px-3 py-1.5 rounded-lg border border-blue-300">
+              Copy Semua Grafik (PNG)
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mt-4">
+          <!-- Card 1: Organic H+0 - H+2 -->
+          <div id="cardStage1" class="border border-slate-200 rounded-xl p-4 bg-slate-50/40">
+            <div class="flex items-start justify-between gap-2 mb-2">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="px-2 py-0.5 text-[10px] font-bold bg-slate-200 text-slate-800 rounded">Tahap 1 • H+0 – H+2</span>
+                  <h4 class="text-xs font-bold text-slate-900">Organic Payment (Pre-VoiceBot)</h4>
+                </div>
+                <p class="text-[11px] text-slate-500 mt-0.5">Total Bucket Masuk vs Bayar Organic (Absolut) & Save Rate (%)</p>
+              </div>
+              <button onclick="copyElementAsImage('cardStage1', 'Tahap1_Organic')" class="text-[11px] bg-white hover:bg-slate-100 text-slate-700 font-semibold px-2 py-1 rounded border border-slate-300 shrink-0">Copy</button>
+            </div>
+            <div class="h-60 bg-white border border-slate-200 rounded-lg p-2.5">
+              <canvas id="chartStage1"></canvas>
+            </div>
+          </div>
+
+          <!-- Card 2: Voice Bot H+3 -->
+          <div id="cardStage2" class="border border-indigo-200 rounded-xl p-4 bg-indigo-50/20">
+            <div class="flex items-start justify-between gap-2 mb-2">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="px-2 py-0.5 text-[10px] font-bold bg-indigo-100 text-indigo-800 rounded">Tahap 2 • H+3</span>
+                  <h4 class="text-xs font-bold text-slate-900">Batch Voice Bot (H+3)</h4>
+                </div>
+                <p class="text-[11px] text-slate-500 mt-0.5">Sisa Masuk H+3 vs Bayar Voice Bot (Absolut) & Conv. Rate Bucket (%)</p>
+              </div>
+              <button onclick="copyElementAsImage('cardStage2', 'Tahap2_VoiceBot')" class="text-[11px] bg-white hover:bg-slate-100 text-slate-700 font-semibold px-2 py-1 rounded border border-slate-300 shrink-0">Copy</button>
+            </div>
+            <div class="h-60 bg-white border border-slate-200 rounded-lg p-2.5">
+              <canvas id="chartStage2"></canvas>
+            </div>
+          </div>
+
+          <!-- Card 3: Jeda H+4 -->
+          <div id="cardStage3" class="border border-amber-200 rounded-xl p-4 bg-amber-50/20">
+            <div class="flex items-start justify-between gap-2 mb-2">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="px-2 py-0.5 text-[10px] font-bold bg-amber-100 text-amber-800 rounded">Tahap 3 • H+4</span>
+                  <h4 class="text-xs font-bold text-slate-900">Jeda Sebelum PDS (H+4)</h4>
+                </div>
+                <p class="text-[11px] text-slate-500 mt-0.5">Sisa Masuk H+4 vs Bayar Jeda (Absolut) & Conv. Rate Bucket (%)</p>
+              </div>
+              <button onclick="copyElementAsImage('cardStage3', 'Tahap3_Jeda_H4')" class="text-[11px] bg-white hover:bg-slate-100 text-slate-700 font-semibold px-2 py-1 rounded border border-slate-300 shrink-0">Copy</button>
+            </div>
+            <div class="h-60 bg-white border border-slate-200 rounded-lg p-2.5">
+              <canvas id="chartStage3"></canvas>
+            </div>
+          </div>
+
+          <!-- Card 4: PDS Retention H+5 - H+9 -->
+          <div id="cardStage4" class="border border-blue-200 rounded-xl p-4 bg-blue-50/20">
+            <div class="flex items-start justify-between gap-2 mb-2">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="px-2 py-0.5 text-[10px] font-bold bg-blue-100 text-blue-800 rounded">Tahap 4 • H+5 – H+9</span>
+                  <h4 class="text-xs font-bold text-slate-900">Batch PDS (Agent Retention)</h4>
+                </div>
+                <p class="text-[11px] text-slate-500 mt-0.5">Sisa Masuk H+5 vs Bayar PDS (Absolut) & Conv. Rate Bucket (%)</p>
+              </div>
+              <button onclick="copyElementAsImage('cardStage4', 'Tahap4_PDS_Retention')" class="text-[11px] bg-white hover:bg-slate-100 text-slate-700 font-semibold px-2 py-1 rounded border border-slate-300 shrink-0">Copy</button>
+            </div>
+            <div class="h-60 bg-white border border-slate-200 rounded-lg p-2.5">
+              <canvas id="chartStage4"></canvas>
+            </div>
+          </div>
+
+          <!-- Card 5: Batch Visit H+10 - H+30 -->
+          <div id="cardStage5" class="border border-emerald-200 rounded-xl p-4 bg-emerald-50/20">
+            <div class="flex items-start justify-between gap-2 mb-2">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="px-2 py-0.5 text-[10px] font-bold bg-emerald-100 text-emerald-800 rounded">Tahap 5 • H+10 – H+30</span>
+                  <h4 class="text-xs font-bold text-slate-900">Batch Visit (Sales & SDV)</h4>
+                </div>
+                <p class="text-[11px] text-slate-500 mt-0.5">Sisa Masuk H+10 vs Bayar Visit (Absolut) & Conv. Rate Bucket (%)</p>
+              </div>
+              <button onclick="copyElementAsImage('cardStage5', 'Tahap5_Batch_Visit')" class="text-[11px] bg-white hover:bg-slate-100 text-slate-700 font-semibold px-2 py-1 rounded border border-slate-300 shrink-0">Copy</button>
+            </div>
+            <div class="h-60 bg-white border border-slate-200 rounded-lg p-2.5">
+              <canvas id="chartStage5"></canvas>
+            </div>
+          </div>
+
+          <!-- Card 6: Final Cumulative Outcome -->
+          <div id="cardStage6" class="border border-rose-200 rounded-xl p-4 bg-rose-50/20">
+            <div class="flex items-start justify-between gap-2 mb-2">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="px-2 py-0.5 text-[10px] font-bold bg-rose-100 text-rose-800 rounded">Tahap 6 • Akhir H+30</span>
+                  <h4 class="text-xs font-bold text-slate-900">Total Saved (≤30d) vs Sisa Unsaved (&gt;30d)</h4>
+                </div>
+                <p class="text-[11px] text-slate-500 mt-0.5">Total Saved vs Sisa Unsaved (Absolut) & Overall Save Rate (%)</p>
+              </div>
+              <button onclick="copyElementAsImage('cardStage6', 'Tahap6_Final_SaveRate')" class="text-[11px] bg-white hover:bg-slate-100 text-slate-700 font-semibold px-2 py-1 rounded border border-slate-300 shrink-0">Copy</button>
+            </div>
+            <div class="h-60 bg-white border border-slate-200 rounded-lg p-2.5">
+              <canvas id="chartStage6"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- PAGE 3: SPEED MBPS, VINTAGE GROUPING & REGION BREAKDOWN               -->
+    <!-- ===================================================================== -->
+    <div id="page3" class="dashboard-page hidden space-y-4">
+      <div id="secSpeedTier" class="bg-white border border-slate-200 rounded-xl p-5 shadow-sm">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-4 border-b border-slate-200">
+          <div>
+            <h2 id="speedSectionTitle" class="text-base font-bold text-slate-900">3A. Analisa Service Type berdasarkan Grouping Speed (Mbps) — POV: Frozen Date</h2>
+            <p class="text-xs text-slate-500">Grouping paket: <b>≤15 Mbps, 20 Mbps, 30 Mbps, 50 Mbps, 75 Mbps, 100 Mbps, 150–300 Mbps, ≥500 Mbps*, Lainnya*</b></p>
+            <p id="speedSampleNote" class="text-[11px] text-amber-700 mt-0.5 hidden"></p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button onclick="copyTableToExcel('speedTable')" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-semibold px-3 py-1.5 rounded-lg border border-emerald-300">
+              Copy Excel
+            </button>
+            <button onclick="copyElementAsImage('secSpeedTier', 'Service_Type_Speed_Mbps')" class="text-xs bg-blue-50 hover:bg-blue-100 text-blue-800 font-semibold px-3 py-1.5 rounded-lg border border-blue-300">
+              Copy Gambar
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 xl:grid-cols-12 gap-4 mt-4">
+          <div class="xl:col-span-5 border border-slate-200 rounded-lg p-3 bg-white flex flex-col justify-between">
+            <div class="text-xs font-bold text-slate-700 mb-2">Grafik Volume Cohort vs Saved (≤30d) & Save Rate (%) per Speed Mbps</div>
+            <div class="h-72">
+              <canvas id="speedTierChart"></canvas>
+            </div>
+          </div>
+
+          <div class="xl:col-span-7 overflow-x-auto border border-slate-200 rounded-lg">
+            <table id="speedTable" class="w-full text-xs text-right border-collapse">
+              <thead>
+                <tr class="border-b border-slate-300 text-slate-700">
+                  <th class="py-2 px-2.5 text-left">Paket (Speed Mbps)</th>
+                  <th id="spdColTotal" class="py-2 px-2.5">Total Freeze</th>
+                  <th class="py-2 px-2.5">% Share</th>
+                  <th class="py-2 px-2.5">H0–H2</th>
+                  <th class="py-2 px-2.5">H+3 (VB)</th>
+                  <th class="py-2 px-2.5">H+4</th>
+                  <th class="py-2 px-2.5">H5–H9 (PDS)</th>
+                  <th class="py-2 px-2.5">H10–30 (Visit)</th>
+                  <th class="py-2 px-2.5 bg-emerald-50/70">Saved ≤30d</th>
+                  <th class="py-2 px-2.5 bg-emerald-50/70">Save Rate</th>
+                  <th class="py-2 px-2.5 bg-rose-50/70">Sisa &gt;30d</th>
+                </tr>
+              </thead>
+              <tbody id="speedBody" class="divide-y divide-slate-100"></tbody>
+              <tfoot id="speedFoot" class="border-t-2 border-slate-300 text-slate-900"></tfoot>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 xl:grid-cols-12 gap-4">
+        <div id="secVintage" class="xl:col-span-6 bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden flex flex-col">
+          <div class="p-4 border-b border-slate-200 flex items-center justify-between gap-2">
+            <div>
+              <h2 id="vintageSectionTitle" class="text-base font-bold text-slate-900">3B. Breakdown per Vintage Grouping (A – G)</h2>
+              <p class="text-xs text-slate-500">Distribusi cohort, konversi per batch, dan Save Rate H+30 per usia pelanggan</p>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button onclick="copyTableToExcel('vintageTable')" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-semibold px-2.5 py-1.5 rounded-lg border border-emerald-300">
+                Copy Excel
+              </button>
+              <button onclick="copyElementAsImage('secVintage', 'Vintage_Grouping')" class="text-xs bg-blue-50 hover:bg-blue-100 text-blue-800 font-semibold px-2.5 py-1.5 rounded-lg border border-blue-300">
+                Copy Gambar
+              </button>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table id="vintageTable" class="w-full text-xs text-right border-collapse">
+              <thead>
+                <tr class="border-b border-slate-300 text-slate-700">
+                  <th class="py-2 px-2.5 text-left">Vintage Group</th>
+                  <th id="vintColTotal" class="py-2 px-2.5">Total Freeze</th>
+                  <th class="py-2 px-2.5">H0–H2</th>
+                  <th class="py-2 px-2.5">H+3 (VB)</th>
+                  <th class="py-2 px-2.5">H+4</th>
+                  <th class="py-2 px-2.5">H5–H9 (PDS)</th>
+                  <th class="py-2 px-2.5">H10–30 (Visit)</th>
+                  <th class="py-2 px-2.5 bg-emerald-50/70">Saved ≤30d</th>
+                  <th class="py-2 px-2.5 bg-emerald-50/70">Save Rate</th>
+                  <th class="py-2 px-2.5 bg-rose-50/70">Sisa &gt;30d</th>
+                </tr>
+              </thead>
+              <tbody id="vintageBody" class="divide-y divide-slate-100"></tbody>
+              <tfoot id="vintageFoot" class="border-t-2 border-slate-300 text-slate-900"></tfoot>
+            </table>
+          </div>
+        </div>
+
+        <div id="secRegion" class="xl:col-span-6 bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden flex flex-col">
+          <div class="p-4 border-b border-slate-200 flex items-center justify-between gap-2">
+            <div>
+              <h2 id="regionSectionTitle" class="text-base font-bold text-slate-900">3C. Breakdown per Region Grouping</h2>
+              <p class="text-xs text-slate-500">Performa Save Rate & Waterfall per Regional</p>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button onclick="copyTableToExcel('regionTable')" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-semibold px-2.5 py-1.5 rounded-lg border border-emerald-300">
+                Copy Excel
+              </button>
+              <button onclick="copyElementAsImage('secRegion', 'Region_Grouping')" class="text-xs bg-blue-50 hover:bg-blue-100 text-blue-800 font-semibold px-2.5 py-1.5 rounded-lg border border-blue-300">
+                Copy Gambar
+              </button>
+            </div>
+          </div>
+          <div class="overflow-x-auto max-h-[420px]">
+            <table id="regionTable" class="w-full text-xs text-right border-collapse">
+              <thead>
+                <tr class="border-b border-slate-300 text-slate-700">
+                  <th class="py-2 px-2.5 text-left">Region Grouping</th>
+                  <th id="regColTotal" class="py-2 px-2.5">Total Freeze</th>
+                  <th class="py-2 px-2.5">H0–H2</th>
+                  <th class="py-2 px-2.5">H+3 (VB)</th>
+                  <th class="py-2 px-2.5">H+4</th>
+                  <th class="py-2 px-2.5">H5–H9 (PDS)</th>
+                  <th class="py-2 px-2.5">H10–30 (Visit)</th>
+                  <th class="py-2 px-2.5 bg-emerald-50/70">Saved ≤30d</th>
+                  <th class="py-2 px-2.5 bg-emerald-50/70">Save Rate</th>
+                  <th class="py-2 px-2.5 bg-rose-50/70">Sisa &gt;30d</th>
+                </tr>
+              </thead>
+              <tbody id="regionBody" class="divide-y divide-slate-100"></tbody>
+              <tfoot id="regionFoot" class="border-t-2 border-slate-300 text-slate-900"></tfoot>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- PAGE 4: COHORT PAYMENT DAILY, KURVA H+0..H+30 & MATRIKS HARIAN 1-31   -->
+    <!-- ===================================================================== -->
+    <div id="page4" class="dashboard-page hidden space-y-4">
+      <div id="secCohortDaily" class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+        <div class="p-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <h2 id="cohortDailyTitle" class="text-base font-bold text-slate-900">4A. Cohort Payment per Daily (Tanggal Cohort 1–31 vs Hari Bayar H+0 s/d H+30)</h2>
+            <p class="text-xs text-slate-500">Sebaran hari pembayaran (<b>H+0 s/d H+30</b>, <b>&gt;H+30</b>, dan <b>Unpaid</b>) untuk setiap tanggal cohort harian (1–31)</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button onclick="copyTableToExcel('cohortDailyTable')" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-semibold px-3 py-1.5 rounded-lg border border-emerald-300">
+              Copy Excel
+            </button>
+            <button onclick="copyElementAsImage('secCohortDaily', 'Cohort_Payment_Daily')" class="text-xs bg-blue-50 hover:bg-blue-100 text-blue-800 font-semibold px-3 py-1.5 rounded-lg border border-blue-300">
+              Copy Gambar
+            </button>
+          </div>
+        </div>
+        <div class="overflow-x-auto max-h-[500px]">
+          <table id="cohortDailyTable" class="w-full text-[11px] text-right border-collapse">
+            <thead>
+              <tr id="cohortDailyHeader" class="border-b border-slate-300 text-slate-700"></tr>
+            </thead>
+            <tbody id="cohortDailyBody" class="divide-y divide-slate-100"></tbody>
+            <tfoot id="cohortDailyFoot" class="border-t-2 border-slate-300 text-slate-900"></tfoot>
+          </table>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 xl:grid-cols-12 gap-4">
+        <div id="secDailyChart" class="xl:col-span-6 bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-col justify-between">
+          <div>
+            <div class="flex items-start justify-between gap-2 mb-2">
+              <div>
+                <h2 id="dailyChartTitle" class="text-base font-bold text-slate-900">4B. Kurva Tren Pembayaran Harian & Penyusutan Sisa (H+0 – H+30)</h2>
+                <p class="text-xs text-slate-500">Batang: Jumlah Bayar Harian • Garis: Sisa (%) & Kumulatif Save Rate (%)</p>
+              </div>
+              <button onclick="copyElementAsImage('secDailyChart', 'Kurva_H0_H30')" class="text-xs bg-blue-50 hover:bg-blue-100 text-blue-800 font-semibold px-2.5 py-1.5 rounded-lg border border-blue-300 shrink-0">
+                Copy Gambar
+              </button>
+            </div>
+            <div class="h-[340px]">
+              <canvas id="trendChart"></canvas>
+            </div>
+          </div>
+          <div class="mt-4 p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-600 grid grid-cols-2 md:grid-cols-4 gap-2">
+            <div><span class="inline-block w-2.5 h-2.5 rounded-sm bg-slate-400 mr-1.5"></span><b>H+0..H+2:</b> Organic</div>
+            <div><span class="inline-block w-2.5 h-2.5 rounded-sm bg-indigo-500 mr-1.5"></span><b>H+3:</b> Voice Bot</div>
+            <div><span class="inline-block w-2.5 h-2.5 rounded-sm bg-amber-500 mr-1.5"></span><b>H+4:</b> Jeda</div>
+            <div><span class="inline-block w-2.5 h-2.5 rounded-sm bg-blue-600 mr-1.5"></span><b>H+5..9 / 10..30:</b> PDS & Visit</div>
+          </div>
+        </div>
+
+        <div id="secDailyTable" class="xl:col-span-6 bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden flex flex-col">
+          <div class="p-4 border-b border-slate-200 flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold text-slate-900">4C. Tabel Detail H+0 s/d H+30 (Absolut & Persentase)</h2>
+              <p class="text-xs text-slate-500">Posisi Sisa awal hari, pembayaran pada hari H+n, dan kumulatif Save Rate</p>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button onclick="copyTableToExcel('dailyCohortTable')" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-semibold px-2.5 py-1.5 rounded-lg border border-emerald-300">
+                Copy Excel
+              </button>
+              <button onclick="copyElementAsImage('secDailyTable', 'Tabel_H0_H30')" class="text-xs bg-blue-50 hover:bg-blue-100 text-blue-800 font-semibold px-2.5 py-1.5 rounded-lg border border-blue-300">
+                Copy Gambar
+              </button>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table id="dailyCohortTable" class="w-full text-xs text-right border-collapse">
+              <thead>
+                <tr class="border-b border-slate-300 text-slate-700">
+                  <th class="py-2 px-2.5 text-center border-r border-slate-200">Aging</th>
+                  <th class="py-2 px-2.5 text-left border-r border-slate-200">Batch</th>
+                  <th class="py-2 px-2.5">Sisa (Abs)</th>
+                  <th class="py-2 px-2.5">Sisa (%)</th>
+                  <th class="py-2 px-2.5 bg-emerald-50/70">Bayar Hari Ini (Abs)</th>
+                  <th class="py-2 px-2.5 bg-emerald-50/70">Bayar Hari Ini (%)</th>
+                  <th class="py-2 px-2.5 bg-blue-50/70">Kumulatif Bayar</th>
+                  <th class="py-2 px-2.5 bg-blue-50/70">Save Rate (%)</th>
+                </tr>
+              </thead>
+              <tbody id="dailyCohortBody" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div id="secCalMatrix" class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+        <div class="p-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <h2 id="matrixTitle" class="text-base font-bold text-slate-900">4D. Matriks Tanggal Harian (1–31) — Frozen Date</h2>
+            <p class="text-xs text-slate-500">Distribusi harian tanggal 1–31 antar bulan sesuai perspektif aktif</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="copyTableToExcel('calendarMatrixTable')" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-semibold px-3 py-1.5 rounded-lg border border-emerald-300">
+              Copy Excel
+            </button>
+            <button onclick="copyElementAsImage('secCalMatrix', 'Matriks_Tanggal_1_31')" class="text-xs bg-blue-50 hover:bg-blue-100 text-blue-800 font-semibold px-3 py-1.5 rounded-lg border border-blue-300">
+              Copy Gambar
+            </button>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
+          <table id="calendarMatrixTable" class="w-full text-xs text-right border-collapse">
+            <thead>
+              <tr id="calMatrixHeader" class="border-b border-slate-300 text-slate-700"></tr>
+            </thead>
+            <tbody id="calMatrixBody" class="divide-y divide-slate-100"></tbody>
+            <tfoot id="calMatrixFoot" class="border-t-2 border-slate-300 text-slate-900"></tfoot>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- PAGE 5: EMAIL REPORT GENERATOR (RICH HTML PREVIEW & ONE-CLICK COPY)   -->
+    <!-- ===================================================================== -->
+    <div id="page5" class="dashboard-page hidden space-y-4">
+      <div class="bg-white border border-indigo-200 rounded-xl p-5 shadow-sm">
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 pb-4 border-b border-slate-200">
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="px-2 py-0.5 text-[10px] font-bold uppercase bg-indigo-600 text-white rounded">Email Output</span>
+              <h2 class="text-base font-bold text-slate-900">5. Output Ringkasan & Tabel Lengkap Siap Kirim ke Body Email</h2>
+            </div>
+            <p class="text-xs text-slate-500 mt-0.5">Otomatis menyesuaikan POV aktif. Klik <b>Copy Rich Email Body</b> lalu tempel (Ctrl+V) ke Gmail/Outlook.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button onclick="copyEmailSubject()" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold px-3 py-2 rounded-lg border border-slate-300">
+              Copy Subjek Email
+            </button>
+            <button onclick="copyEmailRichHTML()" class="text-xs bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-4 py-2 rounded-lg shadow-sm">
+              Copy Rich Email Body
+            </button>
+          </div>
+        </div>
+
+        <div class="mt-3 mb-4 flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs">
+          <span class="font-bold text-slate-500">Subject:</span>
+          <input id="emailSubjectInput" type="text" readonly class="w-full bg-transparent font-semibold text-slate-800 focus:outline-none" value="[CVM Report] Customer Freeze Waterfall & 3-Month Trend Performance" />
+        </div>
+
+        <div class="border border-slate-300 rounded-lg p-5 bg-white overflow-x-auto">
+          <div id="emailPreviewContainer" style="font-family: Arial, Helvetica, sans-serif; color: #1e293b; font-size: 13px; line-height: 1.5;">
+            <p style="color: #64748b;">Menghubungkan ke Google Drive untuk menghasilkan draft laporan email otomatis...</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toastBox" class="fixed bottom-5 right-5 z-50 hidden bg-slate-900 text-white text-xs font-semibold px-4 py-3 rounded-xl shadow-lg border border-slate-700"></div>
+
+  <script>
+    Chart.register(ChartDataLabels);
+
+    const VINTAGE_ORDER = [
+      'A) 1-3 Month',
+      'B) 4-6 Month',
+      'C) 7-9 Month',
+      'D) 10-12 Month',
+      'E) 1-2 Year',
+      'F) 2-3 Year',
+      'G) > 3 Year'
+    ];
+
+    const SPEED_ORDER = [
+      '≤15 Mbps',
+      '20 Mbps',
+      '30 Mbps',
+      '50 Mbps',
+      '75 Mbps',
+      '100 Mbps',
+      '150-300 Mbps',
+      '≥500 Mbps*',
+      'Lainnya*'
+    ];
+
+    let allRecords = [];
+    let currentPOV = 'FROZEN';     // 'FROZEN' or 'CHURN'
+    let compareMode = 'FULL';      // 'FULL' or 'MTD'
+    let activePage = 'page1';      // 'page1' .. 'page5' or 'ALL'
+
+    let trendChartObj = null;
+    let trend3MoChartObj = null;
+    let speedTierChartObj = null;
+    const stageChartObjs = {};
+
+    // Page Tab Switching
+    document.querySelectorAll('.page-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const target = btn.getAttribute('data-page');
+        switchPage(target);
+      });
+    });
+
+    function switchPage(targetPage) {
+      activePage = targetPage;
+      document.querySelectorAll('.page-tab').forEach(btn => {
+        const p = btn.getAttribute('data-page');
+        if (p === targetPage) {
+          btn.className = p === 'ALL'
+            ? 'page-tab px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-800 text-white shadow-sm transition'
+            : 'page-tab px-3.5 py-2 text-xs font-bold rounded-lg bg-blue-600 text-white shadow-sm transition';
+        } else {
+          btn.className = p === 'ALL'
+            ? 'page-tab px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 transition'
+            : 'page-tab px-3.5 py-2 text-xs font-bold rounded-lg text-slate-600 hover:bg-slate-100 transition';
+        }
+      });
+
+      document.querySelectorAll('.dashboard-page').forEach(sec => {
+        if (targetPage === 'ALL' || sec.id === targetPage) {
+          sec.classList.remove('hidden');
+        } else {
+          sec.classList.add('hidden');
+        }
+      });
+
+      setTimeout(() => {
+        [trend3MoChartObj, speedTierChartObj, trendChartObj, ...Object.values(stageChartObjs)].forEach(ch => {
+          if (ch) ch.resize();
+        });
+      }, 30);
+    }
+
+    document.getElementById('fileInput').addEventListener('change', handleFileUpload);
+    ['monthFilter', 'regionFilter', 'vintageGroupFilter', 'speedFilter', 'teamFilter', 'serviceFilter'].forEach(id => {
+      document.getElementById(id).addEventListener('change', updateDashboard);
+    });
+
+    document.getElementById('povFrozenBtn').addEventListener('click', () => {
+      if (currentPOV === 'FROZEN') return;
+      currentPOV = 'FROZEN';
+      onPOVSwitch();
+    });
+
+    document.getElementById('povChurnBtn').addEventListener('click', () => {
+      if (currentPOV === 'CHURN') return;
+      currentPOV = 'CHURN';
+      onPOVSwitch();
+    });
+
+    document.getElementById('modeFullBtn').addEventListener('click', () => {
+      compareMode = 'FULL';
+      setToggleBtnStyle('modeFullBtn', 'modeMtdBtn');
+      updateDashboard();
+    });
+
+    document.getElementById('modeMtdBtn').addEventListener('click', () => {
+      compareMode = 'MTD';
+      setToggleBtnStyle('modeMtdBtn', 'modeFullBtn');
+      updateDashboard();
+    });
+
+    document.getElementById('exportBtn').addEventListener('click', exportCleanExcel);
+
+    function showToast(msg) {
+      const box = document.getElementById('toastBox');
+      box.textContent = msg;
+      box.classList.remove('hidden');
+      clearTimeout(box._timer);
+      box._timer = setTimeout(() => box.classList.add('hidden'), 3200);
+    }
+
+    function setToggleBtnStyle(activeId, inactiveId) {
+      document.getElementById(activeId).className = 'px-2.5 py-1 text-xs font-bold rounded bg-white text-blue-700 shadow-sm transition';
+      document.getElementById(inactiveId).className = 'px-2.5 py-1 text-xs font-bold rounded text-slate-600 hover:text-slate-900 transition';
+    }
+
+    function onPOVSwitch() {
+      setPOVStyle();
+      populateMonthOptionsForActivePOV(true);
+      updateDashboard();
+    }
+
+    function setPOVStyle() {
+      const fBtn = document.getElementById('povFrozenBtn');
+      const cBtn = document.getElementById('povChurnBtn');
+      const banner = document.getElementById('povBanner');
+      const bannerText = document.getElementById('povBannerText');
+      const badge = document.getElementById('povBadge');
+
+      if (currentPOV === 'FROZEN') {
+        fBtn.className = 'px-3 py-1.5 text-xs font-bold rounded-md bg-white text-blue-700 shadow-sm transition';
+        cBtn.className = 'px-3 py-1.5 text-xs font-bold rounded-md text-slate-600 hover:text-slate-900 transition';
+        banner.className = 'bg-blue-50/70 border border-blue-200 rounded-xl px-4 py-2 text-xs text-blue-900 flex items-center justify-between';
+        bannerText.innerHTML = '<b>Mode Aktif: POV Frozen Date</b> — Seluruh halaman dikelompokkan berdasarkan bulan masuk <b>Freeze</b>.';
+        badge.className = 'px-2 py-0.5 rounded bg-blue-600 text-white font-bold text-[10px] uppercase';
+        badge.textContent = 'Frozen Date POV';
+
+        document.getElementById('mainHeaderTitle').textContent = 'Customer Freeze Waterfall — POV: Frozen Date';
+        document.getElementById('monthFilterLabel').textContent = 'Periode Bulan (Frozen)';
+        document.getElementById('kpiTotalLabel').textContent = 'Total Bucket Freeze';
+        document.getElementById('kpiRemLabel').textContent = 'Sisa Freeze (> H+30)';
+        document.getElementById('trendSectionTitle').textContent = '1. Analisa Tren Perbandingan 3 Bulan Terakhir — POV: Frozen Date';
+        document.getElementById('waterfallTitle').textContent = '2A. Top-Down Bucket Waterfall Flow (H+0 sampai H+30) — POV: Frozen Date';
+        document.getElementById('speedSectionTitle').textContent = '3A. Analisa Service Type berdasarkan Grouping Speed (Mbps) — POV: Frozen Date';
+        document.getElementById('spdColTotal').textContent = 'Total Freeze';
+        document.getElementById('vintColTotal').textContent = 'Total Freeze';
+        document.getElementById('regColTotal').textContent = 'Total Freeze';
+        document.getElementById('cohortDailyTitle').textContent = '4A. Cohort Payment per Daily (Tanggal Frozen 1–31 vs Hari Bayar H+0 s/d H+30)';
+        document.getElementById('matrixTitle').textContent = '4D. Matriks Tanggal Harian (1–31) — Frozen Date';
+      } else {
+        cBtn.className = 'px-3 py-1.5 text-xs font-bold rounded-md bg-white text-rose-700 shadow-sm transition';
+        fBtn.className = 'px-3 py-1.5 text-xs font-bold rounded-md text-slate-600 hover:text-slate-900 transition';
+        banner.className = 'bg-rose-50/80 border border-rose-200 rounded-xl px-4 py-2 text-xs text-rose-900 flex items-center justify-between';
+        bannerText.innerHTML = '<b>Mode Aktif: POV Potential Churn (Frozen + 30 Hari)</b> — Seluruh halaman dikelompokkan berdasarkan bulan jatuh tempo <b>Potential Churn (+30 Hari)</b>.';
+        badge.className = 'px-2 py-0.5 rounded bg-rose-600 text-white font-bold text-[10px] uppercase';
+        badge.textContent = 'Potential Churn (+30d) POV';
+
+        document.getElementById('mainHeaderTitle').textContent = 'Customer Potential Churn Waterfall — POV: Potential Churn (+30d)';
+        document.getElementById('monthFilterLabel').textContent = 'Periode Bulan (Pot. Churn)';
+        document.getElementById('kpiTotalLabel').textContent = 'Total Cohort Pot. Churn';
+        document.getElementById('kpiRemLabel').textContent = 'Aktual Churn (> H+30)';
+        document.getElementById('trendSectionTitle').textContent = '1. Analisa Tren Perbandingan 3 Bulan Terakhir — POV: Potential Churn (+30d)';
+        document.getElementById('waterfallTitle').textContent = '2A. Top-Down Bucket Waterfall Flow (H+0 sampai H+30) — POV: Potential Churn (+30d)';
+        document.getElementById('speedSectionTitle').textContent = '3A. Analisa Service Type berdasarkan Grouping Speed (Mbps) — POV: Potential Churn (+30d)';
+        document.getElementById('spdColTotal').textContent = 'Pot. Churn';
+        document.getElementById('vintColTotal').textContent = 'Pot. Churn';
+        document.getElementById('regColTotal').textContent = 'Pot. Churn';
+        document.getElementById('cohortDailyTitle').textContent = '4A. Cohort Payment per Daily (Tanggal Pot. Churn 1–31 vs Hari Bayar H+0 s/d H+30)';
+        document.getElementById('matrixTitle').textContent = '4D. Matriks Tanggal Harian (1–31) — Potential Churn (Frozen + 30 Hari)';
+      }
+    }
+
+    function getActiveMonthKey(rec) {
+      return currentPOV === 'FROZEN' ? rec.frzMonthKey : rec.potChurnMonthKey;
+    }
+
+    function getActiveDay(rec) {
+      return currentPOV === 'FROZEN' ? rec.frzDay : rec.potChurnDay;
+    }
+
+    function getVintageTier(ageMonths) {
+      if (ageMonths <= 3) return 'A) 1-3 Month';
+      if (ageMonths <= 6) return 'B) 4-6 Month';
+      if (ageMonths <= 9) return 'C) 7-9 Month';
+      if (ageMonths <= 12) return 'D) 10-12 Month';
+      if (ageMonths <= 24) return 'E) 1-2 Year';
+      if (ageMonths <= 36) return 'F) 2-3 Year';
+      return 'G) > 3 Year';
+    }
+
+    function parseSpeedTier(serviceStr) {
+      const upper = String(serviceStr || '').toUpperCase().trim();
+      let mbps = null;
+
+      const gbpsMatch = upper.match(/(\d+(?:[.,]\d+)?)\s*(?:GBPS|GB)\b/);
+      if (gbpsMatch) {
+        mbps = parseFloat(gbpsMatch[1].replace(',', '.')) * 1000;
+      }
+
+      if (mbps === null) {
+        const mbpsMatch = upper.match(/(\d+(?:[.,]\d+)?)\s*(?:MBPS|MB|M)\b/);
+        if (mbpsMatch) {
+          mbps = parseFloat(mbpsMatch[1].replace(',', '.'));
+        }
+      }
+
+      if (mbps === null) {
+        const cleaned = upper
+          .replace(/CBN\s*FIBER/g, ' ')
+          .replace(/DIRECT\s*NET|DIRECTNET/g, ' ')
+          .replace(/UP\s*TO/g, ' ');
+        const numTokens = cleaned.match(/\b\d+(?:[.,]\d+)?\b/g);
+        if (numTokens && numTokens.length > 0) {
+          for (const tok of numTokens) {
+            const val = parseFloat(tok.replace(',', '.'));
+            if (val >= 5 && val <= 10000) {
+              mbps = val;
+              break;
+            }
+          }
+        }
+      }
+
+      if (mbps === null || isNaN(mbps)) return 'Lainnya*';
+      if (mbps <= 15) return '≤15 Mbps';
+      if (mbps <= 25) return '20 Mbps';
+      if (mbps <= 40) return '30 Mbps';
+      if (mbps <= 60) return '50 Mbps';
+      if (mbps <= 85) return '75 Mbps';
+      if (mbps <= 125) return '100 Mbps';
+      if (mbps <= 350) return '150-300 Mbps';
+      if (mbps >= 500) return '≥500 Mbps*';
+      return 'Lainnya*';
+    }
+
+    async function handleFileUpload(event) {
+      const files = Array.from(event.target.files);
+      if (!files.length) return;
+
+      const statusBar = document.getElementById('statusBar');
+      const statusText = document.getElementById('statusText');
+      statusBar.classList.remove('hidden');
+      document.getElementById('fileBadge').textContent = `${files.length} File`;
+
+      const uniqueMap = new Map();
+
+      for (let i = 0; i < files.length; i++) {
+        statusText.textContent = `Membaca & memproses file (${i + 1}/${files.length}): ${files[i].name}...`;
+        await new Promise(res => setTimeout(res, 25));
+
+        const buffer = await files[i].arrayBuffer();
+        const workbook = XLSX.read(buffer, { type: 'array', cellDates: true });
+        const sheet = workbook.Sheets[workbook.SheetNames[0]];
+        const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+
+        let headerIdx = -1;
+        for (let r = 0; r < Math.min(25, rows.length); r++) {
+          if (String(rows[r][0]).trim() === 'Customer ID') {
+            headerIdx = r;
+            break;
+          }
+        }
+        if (headerIdx === -1) continue;
+
+        const headers = rows[headerIdx].map(h => String(h).trim());
+        const idx = {
+          custId: headers.indexOf('Customer ID'),
+          custName: headers.indexOf('Customer Name'),
+          status: headers.indexOf('Current Customer Status'),
+          frzDate: headers.indexOf('Frozen Date'),
+          payDate: headers.indexOf('Payment Date'),
+          ageMonth: headers.indexOf('Age Of Customer In Month'),
+          projectId: headers.indexOf('Project ID'),
+          region: headers.indexOf('Region'),
+          city: headers.indexOf('City'),
+          location: headers.indexOf('Location'),
+          service: headers.indexOf('Service Type'),
+          amtDue: headers.indexOf('Amount Due')
+        };
+
+        for (let r = headerIdx + 1; r < rows.length; r++) {
+          const row = rows[r];
+          const custId = String(row[idx.custId] || '').trim();
+          if (!custId) continue;
+
+          const serviceStr = String(row[idx.service] || '').trim();
+          const serviceUp = serviceStr.toUpperCase();
+          if (serviceUp.includes('IDM') || (!serviceUp.includes('CBN FIBER') && !serviceUp.includes('DIRECTNET'))) {
+            continue;
+          }
+
+          const frzDate = parseFlexDate(row[idx.frzDate]);
+          if (!frzDate) continue;
+
+          const frzKey = formatYMD(frzDate);
+          const uniqueKey = `${custId}_${frzKey}`;
+          const payDate = parseFlexDate(row[idx.payDate]);
+          const ageMonths = parseInt(String(row[idx.ageMonth] || '0').trim(), 10) || 0;
+          const potChurnDate = new Date(frzDate.getFullYear(), frzDate.getMonth(), frzDate.getDate() + 30);
+
+          if (uniqueMap.has(uniqueKey)) {
+            const ex = uniqueMap.get(uniqueKey);
+            if (payDate && (!ex.payDate || payDate < ex.payDate)) {
+              ex.payDate = payDate;
+            }
+          } else {
+            uniqueMap.set(uniqueKey, {
+              uniqueKey,
+              custId,
+              custName: String(row[idx.custName] || '').trim(),
+              status: String(row[idx.status] || '').trim(),
+              frzDate,
+              frzDay: frzDate.getDate(),
+              frzMonthKey: formatMonthKey(frzDate),
+              potChurnDate,
+              potChurnDay: potChurnDate.getDate(),
+              potChurnMonthKey: formatMonthKey(potChurnDate),
+              payDate,
+              ageMonths,
+              vintageTier: getVintageTier(ageMonths),
+              speedTier: parseSpeedTier(serviceStr),
+              visitTeam: ageMonths < 6 ? 'SALES' : 'SDV',
+              customRegion: mapCustomRegion(
+                String(row[idx.location] || ''),
+                String(row[idx.region] || ''),
+                String(row[idx.projectId] || ''),
+                String(row[idx.city] || '')
+              ),
+              serviceType: serviceStr,
+              amtDue: parseFloat(String(row[idx.amtDue] || '0').replace(/,/g, '')) || 0
+            });
+          }
+        }
+      }
+
+      allRecords = Array.from(uniqueMap.values()).map(item => {
+        let daysToPay = null;
+        if (item.payDate) {
+          const rawDiff = Math.floor((item.payDate - item.frzDate) / 86400000);
+          daysToPay = rawDiff < 0 ? 0 : rawDiff;
+        }
+        return { ...item, daysToPay };
+      });
+
+      populateFilters();
+      document.getElementById('exportBtn').disabled = false;
+      document.getElementById('copyEmailTopBtn').disabled = false;
+      statusText.textContent = `Selesai! Total data unik berhasil dimuat: ${allRecords.length.toLocaleString('id-ID')} pelanggan (CBN Fiber & DirectNet).`;
+      updateDashboard();
+    }
+
+    function populateMonthOptionsForActivePOV(preserveIfValid = false) {
+      const prevVal = document.getElementById('monthFilter').value;
+      const months = [...new Set(allRecords.map(r => getActiveMonthKey(r)))].sort();
+      const selectEl = document.getElementById('monthFilter');
+      selectEl.innerHTML =
+        '<option value="ALL">All Periods</option>' +
+        months.map(m => `<option value="${m}">${formatMonthLabel(m)}</option>`).join('');
+
+      if (preserveIfValid && months.includes(prevVal)) {
+        selectEl.value = prevVal;
+      } else {
+        selectEl.value = 'ALL';
+      }
+    }
+
+    function populateFilters() {
+      populateMonthOptionsForActivePOV(false);
+
+      const priorityRegions = ['JAKARTA ARBI', 'JABEKA', 'D.I. YOGYAKARTA'];
+      const otherRegions = [...new Set(allRecords.map(r => r.customRegion))]
+        .filter(r => !priorityRegions.includes(r))
+        .sort();
+      const sortedRegions = [
+        ...priorityRegions.filter(r => allRecords.some(rec => rec.customRegion === r)),
+        ...otherRegions
+      ];
+
+      document.getElementById('regionFilter').innerHTML =
+        '<option value="ALL">All Regions</option>' +
+        sortedRegions.map(reg => `<option value="${reg}">${reg}</option>`).join('');
+    }
+
+    function getBaseFilteredNoMonth() {
+      const rVal = document.getElementById('regionFilter').value;
+      const vgVal = document.getElementById('vintageGroupFilter').value;
+      const spVal = document.getElementById('speedFilter').value;
+      const tmVal = document.getElementById('teamFilter').value;
+      const sVal = document.getElementById('serviceFilter').value;
+
+      return allRecords.filter(r => {
+        if (rVal !== 'ALL' && r.customRegion !== rVal) return false;
+        if (vgVal !== 'ALL' && r.vintageTier !== vgVal) return false;
+        if (spVal !== 'ALL' && r.speedTier !== spVal) return false;
+        if (tmVal !== 'ALL' && r.visitTeam !== tmVal) return false;
+        if (sVal !== 'ALL' && !r.serviceType.toUpperCase().includes(sVal)) return false;
+        return true;
+      });
+    }
+
+    function updateDashboard() {
+      const mVal = document.getElementById('monthFilter').value;
+      const rVal = document.getElementById('regionFilter').value;
+      const vgVal = document.getElementById('vintageGroupFilter').value;
+      const spVal = document.getElementById('speedFilter').value;
+      const tmVal = document.getElementById('teamFilter').value;
+      const sVal = document.getElementById('serviceFilter').value;
+
+      const baseFilteredNoMonth = getBaseFilteredNoMonth();
+      const filtered = baseFilteredNoMonth.filter(r => {
+        if (mVal !== 'ALL' && getActiveMonthKey(r) !== mVal) return false;
+        return true;
+      });
+
+      const total = filtered.length;
+      const saved30 = filtered.filter(r => r.daysToPay !== null && r.daysToPay <= 30).length;
+      const rem30 = total - saved30;
+      const lateSave = filtered.filter(r => r.daysToPay !== null && r.daysToPay > 30).length;
+      const unpaid = filtered.filter(r => r.daysToPay === null).length;
+      const openAmt = filtered.filter(r => r.daysToPay === null).reduce((acc, r) => acc + r.amtDue, 0);
+
+      document.getElementById('kpiTotal').textContent = fmtInt(total);
+      document.getElementById('kpiSaved30').textContent = fmtInt(saved30);
+      document.getElementById('kpiSaved30Pct').textContent = `${fmtPct(saved30, total)} Save Rate`;
+      document.getElementById('kpiRem30').textContent = fmtInt(rem30);
+      document.getElementById('kpiRem30Pct').textContent = `${fmtPct(rem30, total)} ${currentPOV === 'FROZEN' ? 'Sisa > H+30' : 'Aktual Churn'}`;
+      document.getElementById('kpiLateSave').textContent = fmtInt(lateSave);
+      document.getElementById('kpiLateSavePct').textContent = `${fmtPct(lateSave, total)} dari Total`;
+      document.getElementById('kpiUnpaid').textContent = fmtInt(unpaid);
+      document.getElementById('kpiUnpaidPct').textContent = `${fmtPct(unpaid, total)} Belum Bayar`;
+      document.getElementById('kpiOpenAmt').textContent = 'Rp ' + fmtInt(Math.round(openAmt));
+
+      const trend3MoData = render3MonthComparison(baseFilteredNoMonth);
+      renderWaterfall(filtered);
+      renderSeparateWaterfallStageCharts(baseFilteredNoMonth);
+      renderSpeedTierBreakdown(filtered);
+      renderVintageBreakdown(filtered);
+      renderRegionBreakdown(filtered);
+      renderCohortPaymentDaily(filtered);
+      renderDailyH0toH30(filtered);
+      renderCalendarMatrix(filtered);
+      renderEmailSummary(filtered, trend3MoData, { mVal, rVal, vgVal, spVal, tmVal, sVal });
+    }
+
+    function calcBucketStats(subset) {
+      const total = subset.length;
+      const h0_2 = subset.filter(r => r.daysToPay !== null && r.daysToPay >= 0 && r.daysToPay <= 2).length;
+      const enterH3 = total - h0_2;
+
+      const h3 = subset.filter(r => r.daysToPay === 3).length;
+      const enterH4 = enterH3 - h3;
+
+      const h4 = subset.filter(r => r.daysToPay === 4).length;
+      const enterH5 = enterH4 - h4;
+
+      const h5_9 = subset.filter(r => r.daysToPay !== null && r.daysToPay >= 5 && r.daysToPay <= 9).length;
+      const enterH10 = enterH5 - h5_9;
+
+      const h10_30 = subset.filter(r => r.daysToPay !== null && r.daysToPay >= 10 && r.daysToPay <= 30).length;
+      const saved30 = h0_2 + h3 + h4 + h5_9 + h10_30;
+      const rem30 = total - saved30;
+      const saveRate = total > 0 ? (saved30 / total) * 100 : 0;
+      const openAmt = subset.filter(r => r.daysToPay === null).reduce((s, r) => s + r.amtDue, 0);
+
+      return {
+        total,
+        h0_2, enterH3,
+        h3, enterH4,
+        h4, enterH5,
+        h5_9, enterH10,
+        h10_30, saved30, rem30, saveRate, openAmt
+      };
+    }
+
+    function render3MonthComparison(baseData) {
+      const allMonths = [...new Set(baseData.map(r => getActiveMonthKey(r)))].sort();
+      const last3 = allMonths.slice(-3);
+
+      const headerEl = document.getElementById('trend3MoHeader');
+      const bodyEl = document.getElementById('trend3MoBody');
+      const insightEl = document.getElementById('insightList');
+
+      if (!last3.length) {
+        headerEl.innerHTML = '<th class="py-2 px-3 text-left">Belum ada data</th>';
+        bodyEl.innerHTML = '';
+        return null;
+      }
+
+      const povName = currentPOV === 'FROZEN' ? 'Frozen Date' : 'Potential Churn (+30d)';
+      const cohortTerm = currentPOV === 'FROZEN' ? 'Bucket Freeze' : 'Cohort Potential Churn';
+
+      const latestMonthKey = last3[last3.length - 1];
+      const latestMonthRecords = baseData.filter(r => getActiveMonthKey(r) === latestMonthKey);
+      const maxDayLatest = latestMonthRecords.reduce((max, r) => Math.max(max, getActiveDay(r)), 1);
+
+      document.getElementById('trendSubtitle').textContent = compareMode === 'MTD'
+        ? `[POV: ${povName}] Mode Apple-to-Apple (MTD): Membandingkan tanggal 1 s/d ${maxDayLatest} di setiap bulan`
+        : `[POV: ${povName}] Mode Full Data: Membandingkan seluruh data tersedia (${formatMonthLabel(latestMonthKey)} tercatat s/d tgl ${maxDayLatest})`;
+
+      const statsByMonth = last3.map(mKey => {
+        const subset = baseData.filter(r => {
+          if (getActiveMonthKey(r) !== mKey) return false;
+          if (compareMode === 'MTD' && getActiveDay(r) > maxDayLatest) return false;
+          return true;
+        });
+        return { mKey, label: formatMonthLabel(mKey), stats: calcBucketStats(subset) };
+      });
+
+      let thHtml = `<th class="py-2 px-3 text-left">Metrik Performa (${povName})</th>`;
+      statsByMonth.forEach(m => { thHtml += `<th class="py-2 px-3">${m.label}</th>`; });
+      if (statsByMonth.length >= 2) {
+        const prev1 = statsByMonth[statsByMonth.length - 2].label;
+        const curr1 = statsByMonth[statsByMonth.length - 1].label;
+        if (statsByMonth.length === 3) {
+          thHtml += `<th class="py-2 px-3 bg-slate-200/70">Tren (${prev1} vs ${statsByMonth[0].label})</th>`;
+        }
+        thHtml += `<th class="py-2 px-3 bg-blue-50 text-blue-900">Tren (${curr1} vs ${prev1})</th>`;
+      }
+      headerEl.innerHTML = thHtml;
+
+      function fmtDeltaAbs(curr, prev, invertGood = false) {
+        const diff = curr - prev;
+        const pct = prev > 0 ? ((diff / prev) * 100).toFixed(1) : '0.0';
+        if (diff === 0) return `<span class="text-slate-500 font-semibold">STABIL (0)</span>`;
+        const isUp = diff > 0;
+        const isGood = invertGood ? !isUp : isUp;
+        const badgeCls = isGood ? 'text-emerald-700 bg-emerald-50' : 'text-rose-700 bg-rose-50';
+        return `<span class="px-1.5 py-0.5 rounded font-bold text-[11px] ${badgeCls}">${isUp ? 'NAIK' : 'TURUN'} ${isUp ? '+' : ''}${fmtInt(diff)} (${isUp ? '+' : ''}${pct}%)</span>`;
+      }
+
+      function fmtDeltaPctPoint(currPct, prevPct, invertGood = false) {
+        const diff = currPct - prevPct;
+        if (Math.abs(diff) < 0.05) return `<span class="text-slate-500 font-semibold">STABIL (0.0%)</span>`;
+        const isUp = diff > 0;
+        const isGood = invertGood ? !isUp : isUp;
+        const badgeCls = isGood ? 'text-emerald-700 bg-emerald-50' : 'text-rose-700 bg-rose-50';
+        return `<span class="px-1.5 py-0.5 rounded font-bold text-[11px] ${badgeCls}">${isUp ? 'NAIK' : 'TURUN'} ${isUp ? '+' : ''}${diff.toFixed(1)} pts</span>`;
+      }
+
+      const metricDefs = [
+        { label: `Total ${cohortTerm}`, getVal: s => s.total, fmt: v => fmtInt(v), delta: (c, p) => fmtDeltaAbs(c, p, true), bold: true },
+        { label: 'Bayar Organic (H+0 – H+2)', getVal: s => s.h0_2, fmt: (v, s) => `${fmtInt(v)} (${fmtPct(v, s.total)})`, delta: (c, p) => fmtDeltaAbs(c, p, false) },
+        { label: 'Bayar Voice Bot (H+3)', getVal: s => s.h3, fmt: (v, s) => `${fmtInt(v)} (${fmtPct(v, s.total)})`, delta: (c, p) => fmtDeltaAbs(c, p, false) },
+        { label: 'Bayar Jeda (H+4)', getVal: s => s.h4, fmt: (v, s) => `${fmtInt(v)} (${fmtPct(v, s.total)})`, delta: (c, p) => fmtDeltaAbs(c, p, false) },
+        { label: 'Bayar PDS Retention (H+5 – H+9)', getVal: s => s.h5_9, fmt: (v, s) => `${fmtInt(v)} (${fmtPct(v, s.total)})`, delta: (c, p) => fmtDeltaAbs(c, p, false) },
+        { label: 'Bayar Batch Visit (H+10 – H+30)', getVal: s => s.h10_30, fmt: (v, s) => `${fmtInt(v)} (${fmtPct(v, s.total)})`, delta: (c, p) => fmtDeltaAbs(c, p, false) },
+        { label: 'Total Saved (≤ H+30)', getVal: s => s.saved30, fmt: v => fmtInt(v), delta: (c, p) => fmtDeltaAbs(c, p, false), bold: true, rowBg: 'bg-emerald-50/30' },
+        { label: 'Save Rate (≤ H+30 %)', getVal: s => s.saveRate, fmt: v => `${v.toFixed(1)}%`, delta: (c, p) => fmtDeltaPctPoint(c, p, false), bold: true, rowBg: 'bg-emerald-50/50' },
+        { label: 'Sisa Unsaved (> H+30)', getVal: s => s.rem30, fmt: (v, s) => `${fmtInt(v)} (${fmtPct(v, s.total)})`, delta: (c, p) => fmtDeltaAbs(c, p, true), bold: true, rowBg: 'bg-rose-50/40' }
+      ];
+
+      bodyEl.innerHTML = metricDefs.map(m => {
+        let cells = statsByMonth.map(item => {
+          const val = m.getVal(item.stats);
+          return `<td class="py-2 px-3 ${m.bold ? 'font-bold text-slate-900' : 'text-slate-700'}">${m.fmt(val, item.stats)}</td>`;
+        }).join('');
+
+        if (statsByMonth.length === 3) {
+          cells += `<td class="py-2 px-3 bg-slate-50">${m.delta(m.getVal(statsByMonth[1].stats), m.getVal(statsByMonth[0].stats))}</td>`;
+        }
+        if (statsByMonth.length >= 2) {
+          const prev = statsByMonth[statsByMonth.length - 2].stats;
+          const curr = statsByMonth[statsByMonth.length - 1].stats;
+          cells += `<td class="py-2 px-3 bg-blue-50/30">${m.delta(m.getVal(curr), m.getVal(prev))}</td>`;
+        }
+
+        return `<tr class="${m.rowBg || 'hover:bg-slate-50'}"><td class="py-2 px-3 text-left ${m.bold ? 'font-bold text-slate-900' : 'font-medium text-slate-700'}">${m.label}</td>${cells}</tr>`;
+      }).join('');
+
+      const insights = [];
+      if (statsByMonth.length >= 2) {
+        const mPrev = statsByMonth[statsByMonth.length - 2];
+        const mCurr = statsByMonth[statsByMonth.length - 1];
+        const volDiff = mCurr.stats.total - mPrev.stats.total;
+        const volPct = mPrev.stats.total > 0 ? ((volDiff / mPrev.stats.total) * 100).toFixed(1) : '0.0';
+        const volDir = volDiff > 0 ? `<b>NAIK +${fmtInt(volDiff)} (+${volPct}%)</b>` : volDiff < 0 ? `<b>TURUN ${fmtInt(volDiff)} (${volPct}%)</b>` : '<b>STABIL</b>';
+
+        insights.push(`<b>[POV: ${povName}] Volume ${cohortTerm} (${mCurr.label} vs ${mPrev.label}):</b> Tercatat ${volDir} dari ${fmtInt(mPrev.stats.total)} menjadi ${fmtInt(mCurr.stats.total)} pelanggan.`);
+
+        if (statsByMonth.length === 3) {
+          const mFirst = statsByMonth[0];
+          const srDiff12 = mPrev.stats.saveRate - mFirst.stats.saveRate;
+          const srDir12 = srDiff12 >= 0 ? `<b>NAIK +${srDiff12.toFixed(1)} pts</b>` : `<b>TURUN ${srDiff12.toFixed(1)} pts</b>`;
+          insights.push(`<b>Perbandingan Bulan Matang (${mPrev.label} vs ${mFirst.label}):</b> Save Rate ≤30 hari ${srDir12} (dari <b>${mFirst.stats.saveRate.toFixed(1)}%</b> menjadi <b>${mPrev.stats.saveRate.toFixed(1)}%</b>).`);
+        }
+
+        const srDiff23 = mCurr.stats.saveRate - mPrev.stats.saveRate;
+        const srDir23 = srDiff23 >= 0 ? `<b>NAIK +${srDiff23.toFixed(1)} pts</b>` : `<b>TURUN ${srDiff23.toFixed(1)} pts</b>`;
+        insights.push(`<b>Save Rate (${mCurr.label} vs ${mPrev.label}):</b> Berada di <b>${mCurr.stats.saveRate.toFixed(1)}%</b> (${srDir23} dibanding ${mPrev.label} sebesar ${mPrev.stats.saveRate.toFixed(1)}%).`);
+
+        const topChannel = [
+          { name: 'Organic (H+0–H+2)', val: mCurr.stats.h0_2 },
+          { name: 'Voice Bot (H+3)', val: mCurr.stats.h3 },
+          { name: 'PDS Retention (H+5–H+9)', val: mCurr.stats.h5_9 },
+          { name: 'Batch Visit (H+10–H+30)', val: mCurr.stats.h10_30 }
+        ].sort((a, b) => b.val - a.val)[0];
+
+        insights.push(`<b>Kontributor Pembayaran Tertinggi (${mCurr.label}):</b> Didominasi oleh <b>${topChannel.name}</b> sebanyak <b>${fmtInt(topChannel.val)}</b> pelanggan (${fmtPct(topChannel.val, mCurr.stats.total)}).`);
+      }
+
+      insightEl.innerHTML = insights.map(txt => `<li>${txt}</li>`).join('');
+
+      const ctx3 = document.getElementById('trend3MoChart').getContext('2d');
+      if (trend3MoChartObj) trend3MoChartObj.destroy();
+      trend3MoChartObj = new Chart(ctx3, {
+        type: 'bar',
+        data: {
+          labels: statsByMonth.map(m => m.label),
+          datasets: [
+            { label: cohortTerm, data: statsByMonth.map(m => m.stats.total), backgroundColor: '#94a3b8', borderRadius: 4, datalabels: { anchor: 'end', align: 'top', font: { size: 10, weight: 'bold' }, formatter: v => fmtInt(v) } },
+            { label: 'Saved (≤ H+30)', data: statsByMonth.map(m => m.stats.saved30), backgroundColor: '#10b981', borderRadius: 4, datalabels: { anchor: 'end', align: 'top', font: { size: 10, weight: 'bold' }, formatter: v => fmtInt(v) } },
+            { label: 'Sisa (> H+30)', data: statsByMonth.map(m => m.stats.rem30), backgroundColor: '#f43f5e', borderRadius: 4, datalabels: { anchor: 'end', align: 'top', font: { size: 10, weight: 'bold' }, formatter: v => fmtInt(v) } }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 10 } } } },
+          scales: {
+            y: { beginAtZero: true, grace: '18%', ticks: { font: { size: 10 } }, grid: { color: '#f1f5f9' } },
+            x: { ticks: { font: { size: 11, weight: 'bold' } }, grid: { display: false } }
+          }
+        }
+      });
+
+      return { statsByMonth, maxDayLatest, insights };
+    }
+
+    function renderWaterfall(data) {
+      const total = data.length;
+      const payH0_2 = data.filter(r => r.daysToPay !== null && r.daysToPay >= 0 && r.daysToPay <= 2).length;
+      const enterH3 = total - payH0_2;
+
+      const payH3 = data.filter(r => r.daysToPay === 3).length;
+      const enterH4 = enterH3 - payH3;
+
+      const payH4 = data.filter(r => r.daysToPay === 4).length;
+      const enterH5 = enterH4 - payH4;
+
+      const payH5_9 = data.filter(r => r.daysToPay !== null && r.daysToPay >= 5 && r.daysToPay <= 9).length;
+      const enterH10 = enterH5 - payH5_9;
+
+      const payH10_30 = data.filter(r => r.daysToPay !== null && r.daysToPay >= 10 && r.daysToPay <= 30).length;
+      const remAfter30 = enterH10 - payH10_30;
+
+      const h10Cohort = data.filter(r => r.daysToPay === null || r.daysToPay >= 10);
+      const h10Sales = h10Cohort.filter(r => r.visitTeam === 'SALES');
+      const h10SDV = h10Cohort.filter(r => r.visitTeam === 'SDV');
+
+      const payH10_30_Sales = h10Sales.filter(r => r.daysToPay !== null && r.daysToPay >= 10 && r.daysToPay <= 30).length;
+      const remAfter30_Sales = h10Sales.length - payH10_30_Sales;
+
+      const payH10_30_SDV = h10SDV.filter(r => r.daysToPay !== null && r.daysToPay >= 10 && r.daysToPay <= 30).length;
+      const remAfter30_SDV = h10SDV.length - payH10_30_SDV;
+
+      const cardsData = [
+        { step: '1. Pre-VoiceBot (Organic)', win: 'H+0 – H+2', color: 'border-slate-300 bg-slate-50', badge: 'bg-slate-200 text-slate-800', inVal: total, paidVal: payH0_2, outVal: enterH3 },
+        { step: '2. Batch Voice Bot', win: 'H+3', color: 'border-indigo-200 bg-indigo-50/40', badge: 'bg-indigo-100 text-indigo-800', inVal: enterH3, paidVal: payH3, outVal: enterH4 },
+        { step: '3. Jeda (Before PDS)', win: 'H+4', color: 'border-amber-200 bg-amber-50/40', badge: 'bg-amber-100 text-amber-800', inVal: enterH4, paidVal: payH4, outVal: enterH5 },
+        { step: '4. Batch PDS (Retention)', win: 'H+5 – H+9', color: 'border-blue-200 bg-blue-50/40', badge: 'bg-blue-100 text-blue-800', inVal: enterH5, paidVal: payH5_9, outVal: enterH10 },
+        { step: '5. Batch Visit (Sales & SDV)', win: 'H+10 – H+30', color: 'border-emerald-200 bg-emerald-50/40', badge: 'bg-emerald-100 text-emerald-800', inVal: enterH10, paidVal: payH10_30, outVal: remAfter30 }
+      ];
+
+      document.getElementById('waterfallCards').innerHTML = cardsData.map(c => `
+        <div class="border ${c.color} rounded-xl p-3.5 flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between gap-1 mb-2">
+              <span class="text-xs font-bold text-slate-800">${c.step}</span>
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded ${c.badge}">${c.win}</span>
+            </div>
+            <div class="text-[11px] text-slate-500">Sisa Masuk Bucket:</div>
+            <div class="text-lg font-extrabold text-slate-900">${fmtInt(c.inVal)} <span class="text-xs font-semibold text-slate-500">(${fmtPct(c.inVal, total)})</span></div>
+          </div>
+          <div class="mt-3 pt-2.5 border-t border-slate-200/80 space-y-1 text-xs">
+            <div class="flex justify-between">
+              <span class="text-emerald-700 font-medium">Bayar (${c.win}):</span>
+              <span class="font-bold text-emerald-700">${fmtInt(c.paidVal)} (${fmtPct(c.paidVal, c.inVal)})</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-rose-700 font-medium">Sisa Lanjut:</span>
+              <span class="font-bold text-rose-700">${fmtInt(c.outVal)} (${fmtPct(c.outVal, total)})</span>
+            </div>
+          </div>
+        </div>
+      `).join('');
+
+      const rows = [
+        { name: 'Total Bucket Awal (Organic)', win: 'H+0 – H+2', inV: total, paidV: payH0_2, outV: enterH3, cls: '' },
+        { name: 'Batch Voice Bot', win: 'H+3', inV: enterH3, paidV: payH3, outV: enterH4, cls: '' },
+        { name: 'Jeda (Before PDS)', win: 'H+4', inV: enterH4, paidV: payH4, outV: enterH5, cls: '' },
+        { name: 'Batch PDS (Agent Retention)', win: 'H+5 – H+9', inV: enterH5, paidV: payH5_9, outV: enterH10, cls: '' },
+        { name: 'Batch Visit (Total Masuk H+10)', win: 'H+10 – H+30', inV: enterH10, paidV: payH10_30, outV: remAfter30, cls: 'bg-slate-50 font-semibold' },
+        { name: 'Vintage < 6 Bulan — Team Sales', win: 'H+10 – H+30', inV: h10Sales.length, paidV: payH10_30_Sales, outV: remAfter30_Sales, cls: 'bg-amber-50/40 text-slate-700' },
+        { name: 'Vintage >= 6 Bulan — Team SDV', win: 'H+10 – H+30', inV: h10SDV.length, paidV: payH10_30_SDV, outV: remAfter30_SDV, cls: 'bg-blue-50/40 text-slate-700' }
+      ];
+
+      document.getElementById('waterfallBody').innerHTML = rows.map(r => `
+        <tr class="${r.cls} hover:bg-slate-100/70">
+          <td class="py-2.5 px-3 text-left font-medium">${r.name}</td>
+          <td class="py-2.5 px-3 text-center"><span class="px-2 py-0.5 bg-slate-200/70 rounded text-[11px] font-semibold">${r.win}</span></td>
+          <td class="py-2.5 px-3 text-right font-bold text-slate-900">${fmtInt(r.inV)}</td>
+          <td class="py-2.5 px-3 text-right text-slate-600">${fmtPct(r.inV, total)}</td>
+          <td class="py-2.5 px-3 text-right font-bold text-emerald-700">${fmtInt(r.paidV)}</td>
+          <td class="py-2.5 px-3 text-right font-semibold text-emerald-600">${fmtPct(r.paidV, r.inV)}</td>
+          <td class="py-2.5 px-3 text-right text-slate-600">${fmtPct(r.paidV, total)}</td>
+          <td class="py-2.5 px-3 text-right font-bold text-rose-700">${fmtInt(r.outV)}</td>
+        </tr>
+      `).join('');
+    }
+
+    // 6 SEPARATE COMBO CHARTS (BUCKET INFLOW BAR + SAVED BAR + CONVERSION TREND LINE)
+    function renderSeparateWaterfallStageCharts(baseData) {
+      const months = [...new Set(baseData.map(r => getActiveMonthKey(r)))].sort();
+      const labels = months.map(m => formatMonthLabel(m));
+      const stats = months.map(m => calcBucketStats(baseData.filter(r => getActiveMonthKey(r) === m)));
+
+      const pctRate = (num, den) => (den > 0 ? Number(((num / den) * 100).toFixed(1)) : 0);
+
+      const stageConfigs = [
+        {
+          id: 'chartStage1',
+          flowLabel: 'Total Bucket Masuk (Awal)',
+          flowData: stats.map(s => s.total),
+          saveLabel: 'Saved Organic (H+0–H+2)',
+          saveData: stats.map(s => s.h0_2),
+          saveColor: '#475569',
+          lineLabel: 'Save Rate Organic (%)',
+          lineData: stats.map(s => pctRate(s.h0_2, s.total)),
+          lineColor: '#0f172a'
+        },
+        {
+          id: 'chartStage2',
+          flowLabel: 'Sisa Masuk Bucket H+3',
+          flowData: stats.map(s => s.enterH3),
+          saveLabel: 'Saved Voice Bot (H+3)',
+          saveData: stats.map(s => s.h3),
+          saveColor: '#6366f1',
+          lineLabel: 'Conv. Rate Bucket H+3 (%)',
+          lineData: stats.map(s => pctRate(s.h3, s.enterH3)),
+          lineColor: '#4338ca'
+        },
+        {
+          id: 'chartStage3',
+          flowLabel: 'Sisa Masuk Bucket H+4',
+          flowData: stats.map(s => s.enterH4),
+          saveLabel: 'Saved Jeda (H+4)',
+          saveData: stats.map(s => s.h4),
+          saveColor: '#f59e0b',
+          lineLabel: 'Conv. Rate Bucket H+4 (%)',
+          lineData: stats.map(s => pctRate(s.h4, s.enterH4)),
+          lineColor: '#b45309'
+        },
+        {
+          id: 'chartStage4',
+          flowLabel: 'Sisa Masuk Bucket H+5',
+          flowData: stats.map(s => s.enterH5),
+          saveLabel: 'Saved PDS (H+5–H+9)',
+          saveData: stats.map(s => s.h5_9),
+          saveColor: '#2563eb',
+          lineLabel: 'Conv. Rate Bucket PDS (%)',
+          lineData: stats.map(s => pctRate(s.h5_9, s.enterH5)),
+          lineColor: '#1d4ed8'
+        },
+        {
+          id: 'chartStage5',
+          flowLabel: 'Sisa Masuk Bucket H+10',
+          flowData: stats.map(s => s.enterH10),
+          saveLabel: 'Saved Visit (H+10–H+30)',
+          saveData: stats.map(s => s.h10_30),
+          saveColor: '#10b981',
+          lineLabel: 'Conv. Rate Bucket Visit (%)',
+          lineData: stats.map(s => pctRate(s.h10_30, s.enterH10)),
+          lineColor: '#047857'
+        },
+        {
+          id: 'chartStage6',
+          flowLabel: 'Sisa Unsaved (> H+30)',
+          flowData: stats.map(s => s.rem30),
+          flowColor: '#f43f5e',
+          saveLabel: 'Total Saved (≤ H+30)',
+          saveData: stats.map(s => s.saved30),
+          saveColor: '#10b981',
+          lineLabel: 'Overall Save Rate (%)',
+          lineData: stats.map(s => Number(s.saveRate.toFixed(1))),
+          lineColor: '#047857'
+        }
+      ];
+
+      stageConfigs.forEach(cfg => {
+        const ctx = document.getElementById(cfg.id).getContext('2d');
+        if (stageChartObjs[cfg.id]) stageChartObjs[cfg.id].destroy();
+
+        stageChartObjs[cfg.id] = new Chart(ctx, {
+          type: 'bar',
+          data: {
+            labels,
+            datasets: [
+              {
+                type: 'bar',
+                label: cfg.flowLabel,
+                data: cfg.flowData,
+                backgroundColor: cfg.flowColor || '#cbd5e1',
+                borderRadius: 4,
+                yAxisID: 'y',
+                order: 2,
+                datalabels: {
+                  display: ctx => ctx.dataset.data[ctx.dataIndex] > 0,
+                  anchor: 'end',
+                  align: 'top',
+                  offset: 1,
+                  font: { size: 9, weight: 'bold' },
+                  color: cfg.flowColor || '#475569',
+                  formatter: v => fmtInt(v)
+                }
+              },
+              {
+                type: 'bar',
+                label: cfg.saveLabel,
+                data: cfg.saveData,
+                backgroundColor: cfg.saveColor,
+                borderRadius: 4,
+                yAxisID: 'y',
+                order: 2,
+                datalabels: {
+                  display: ctx => ctx.dataset.data[ctx.dataIndex] > 0,
+                  anchor: 'end',
+                  align: 'top',
+                  offset: 1,
+                  font: { size: 9, weight: 'bold' },
+                  color: cfg.saveColor,
+                  formatter: v => fmtInt(v)
+                }
+              },
+              {
+                type: 'line',
+                label: cfg.lineLabel,
+                data: cfg.lineData,
+                borderColor: cfg.lineColor,
+                backgroundColor: cfg.lineColor,
+                borderWidth: 2.6,
+                pointRadius: 4,
+                pointBackgroundColor: '#ffffff',
+                pointBorderWidth: 2,
+                tension: 0.25,
+                yAxisID: 'y1',
+                order: 1,
+                datalabels: {
+                  display: true,
+                  align: 'top',
+                  offset: 4,
+                  backgroundColor: 'rgba(255,255,255,0.88)',
+                  borderRadius: 3,
+                  padding: { top: 1, bottom: 1, left: 3, right: 3 },
+                  font: { size: 9, weight: 'bold' },
+                  color: cfg.lineColor,
+                  formatter: v => `${v}%`
+                }
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+              legend: { position: 'bottom', labels: { boxWidth: 10, usePointStyle: true, font: { size: 10 } } },
+              tooltip: {
+                callbacks: {
+                  label: ctx => ctx.dataset.type === 'line'
+                    ? `${ctx.dataset.label}: ${ctx.parsed.y}%`
+                    : `${ctx.dataset.label}: ${fmtInt(ctx.parsed.y)} plg`
+                }
+              }
+            },
+            scales: {
+              y: {
+                type: 'linear',
+                position: 'left',
+                beginAtZero: true,
+                grace: '24%',
+                ticks: { font: { size: 9 } },
+                grid: { color: '#f1f5f9' }
+              },
+              y1: {
+                type: 'linear',
+                position: 'right',
+                min: 0,
+                max: 100,
+                ticks: { font: { size: 9 }, callback: v => v + '%' },
+                grid: { drawOnChartArea: false }
+              },
+              x: {
+                ticks: { font: { size: 10, weight: 'bold' } },
+                grid: { display: false }
+              }
+            }
+          }
+        });
+      });
+    }
+
+    function renderSpeedTierBreakdown(data) {
+      const tbody = document.getElementById('speedBody');
+      tbody.innerHTML = '';
+      const grandTotal = data.length;
+
+      const speedStats = SPEED_ORDER.map(tier => {
+        const subset = data.filter(r => r.speedTier === tier);
+        const s = calcBucketStats(subset);
+        return { tier, ...s };
+      });
+
+      const lainnyaSubset = data.filter(r => r.speedTier === 'Lainnya*');
+      const sampleNoteEl = document.getElementById('speedSampleNote');
+      if (lainnyaSubset.length > 0) {
+        const samples = [...new Set(lainnyaSubset.map(r => r.serviceType))].slice(0, 4).join(', ');
+        sampleNoteEl.textContent = `Info Kategori Lainnya* (${fmtInt(lainnyaSubset.length)} pelanggan): Contoh penulisan Service Type tanpa angka Mbps -> ${samples}`;
+        sampleNoteEl.classList.remove('hidden');
+      } else {
+        sampleNoteEl.classList.add('hidden');
+      }
+
+      speedStats.forEach(s => {
+        tbody.innerHTML += `
+          <tr class="hover:bg-slate-50">
+            <td class="py-2 px-2.5 text-left font-semibold text-slate-800">${s.tier}</td>
+            <td class="py-2 px-2.5 font-bold">${fmtInt(s.total)}</td>
+            <td class="py-2 px-2.5 text-slate-500">${fmtPct(s.total, grandTotal)}</td>
+            <td class="py-2 px-2.5">${fmtInt(s.h0_2)}</td>
+            <td class="py-2 px-2.5">${fmtInt(s.h3)}</td>
+            <td class="py-2 px-2.5">${fmtInt(s.h4)}</td>
+            <td class="py-2 px-2.5">${fmtInt(s.h5_9)}</td>
+            <td class="py-2 px-2.5">${fmtInt(s.h10_30)}</td>
+            <td class="py-2 px-2.5 font-bold text-emerald-700 bg-emerald-50/40">${fmtInt(s.saved30)}</td>
+            <td class="py-2 px-2.5 font-bold text-emerald-700 bg-emerald-50/40">${fmtPct(s.saved30, s.total)}</td>
+            <td class="py-2 px-2.5 font-bold text-rose-700 bg-rose-50/40">${fmtInt(s.rem30)}</td>
+          </tr>
+        `;
+      });
+
+      const tot = calcBucketStats(data);
+      document.getElementById('speedFoot').innerHTML = `
+        <tr>
+          <td class="py-2 px-2.5 text-left">Total</td>
+          <td class="py-2 px-2.5">${fmtInt(tot.total)}</td>
+          <td class="py-2 px-2.5">100.0%</td>
+          <td class="py-2 px-2.5">${fmtInt(tot.h0_2)}</td>
+          <td class="py-2 px-2.5">${fmtInt(tot.h3)}</td>
+          <td class="py-2 px-2.5">${fmtInt(tot.h4)}</td>
+          <td class="py-2 px-2.5">${fmtInt(tot.h5_9)}</td>
+          <td class="py-2 px-2.5">${fmtInt(tot.h10_30)}</td>
+          <td class="py-2 px-2.5 text-emerald-800">${fmtInt(tot.saved30)}</td>
+          <td class="py-2 px-2.5 text-emerald-800">${fmtPct(tot.saved30, tot.total)}</td>
+          <td class="py-2 px-2.5 text-rose-800">${fmtInt(tot.rem30)}</td>
+        </tr>
+      `;
+
+      const ctx = document.getElementById('speedTierChart').getContext('2d');
+      if (speedTierChartObj) speedTierChartObj.destroy();
+
+      speedTierChartObj = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: speedStats.map(s => s.tier),
+          datasets: [
+            {
+              type: 'bar',
+              label: currentPOV === 'FROZEN' ? 'Total Freeze' : 'Pot. Churn',
+              data: speedStats.map(s => s.total),
+              backgroundColor: '#94a3b8',
+              borderRadius: 4,
+              yAxisID: 'y',
+              datalabels: {
+                display: ctx => ctx.dataset.data[ctx.dataIndex] > 0,
+                anchor: 'end',
+                align: 'top',
+                font: { size: 9, weight: 'bold' },
+                color: '#334155',
+                formatter: v => fmtInt(v)
+              }
+            },
+            {
+              type: 'bar',
+              label: 'Saved (≤ H+30)',
+              data: speedStats.map(s => s.saved30),
+              backgroundColor: '#10b981',
+              borderRadius: 4,
+              yAxisID: 'y',
+              datalabels: { display: false }
+            },
+            {
+              type: 'line',
+              label: 'Save Rate (%)',
+              data: speedStats.map(s => Number(s.saveRate.toFixed(1))),
+              borderColor: '#2563eb',
+              backgroundColor: '#2563eb',
+              borderWidth: 2,
+              pointRadius: 3,
+              yAxisID: 'y1',
+              datalabels: {
+                display: ctx => speedStats[ctx.dataIndex].total > 0,
+                anchor: 'top',
+                align: 'bottom',
+                font: { size: 9, weight: 'bold' },
+                color: '#1d4ed8',
+                formatter: v => `${v}%`
+              }
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 10 } } }
+          },
+          scales: {
+            y: {
+              type: 'linear',
+              position: 'left',
+              beginAtZero: true,
+              grace: '18%',
+              ticks: { font: { size: 10 } },
+              grid: { color: '#f1f5f9' }
+            },
+            y1: {
+              type: 'linear',
+              position: 'right',
+              min: 0,
+              max: 100,
+              ticks: { font: { size: 10 }, callback: v => v + '%' },
+              grid: { drawOnChartArea: false }
+            },
+            x: {
+              ticks: { font: { size: 10, weight: 'bold' } },
+              grid: { display: false }
+            }
+          }
+        }
+      });
+    }
+
+    function renderVintageBreakdown(data) {
+      const tbody = document.getElementById('vintageBody');
+      tbody.innerHTML = '';
+
+      VINTAGE_ORDER.forEach(tier => {
+        const subset = data.filter(r => r.vintageTier === tier);
+        const s = calcBucketStats(subset);
+
+        tbody.innerHTML += `
+          <tr class="hover:bg-slate-50">
+            <td class="py-2 px-2.5 text-left font-semibold text-slate-800">${tier}</td>
+            <td class="py-2 px-2.5 font-bold">${fmtInt(s.total)}</td>
+            <td class="py-2 px-2.5">${fmtInt(s.h0_2)}</td>
+            <td class="py-2 px-2.5">${fmtInt(s.h3)}</td>
+            <td class="py-2 px-2.5">${fmtInt(s.h4)}</td>
+            <td class="py-2 px-2.5">${fmtInt(s.h5_9)}</td>
+            <td class="py-2 px-2.5">${fmtInt(s.h10_30)}</td>
+            <td class="py-2 px-2.5 font-bold text-emerald-700 bg-emerald-50/40">${fmtInt(s.saved30)}</td>
+            <td class="py-2 px-2.5 font-bold text-emerald-700 bg-emerald-50/40">${fmtPct(s.saved30, s.total)}</td>
+            <td class="py-2 px-2.5 font-bold text-rose-700 bg-rose-50/40">${fmtInt(s.rem30)}</td>
+          </tr>
+        `;
+      });
+
+      const tot = calcBucketStats(data);
+      document.getElementById('vintageFoot').innerHTML = `
+        <tr>
+          <td class="py-2 px-2.5 text-left">Grand Total</td>
+          <td class="py-2 px-2.5">${fmtInt(tot.total)}</td>
+          <td class="py-2 px-2.5">${fmtInt(tot.h0_2)}</td>
+          <td class="py-2 px-2.5">${fmtInt(tot.h3)}</td>
+          <td class="py-2 px-2.5">${fmtInt(tot.h4)}</td>
+          <td class="py-2 px-2.5">${fmtInt(tot.h5_9)}</td>
+          <td class="py-2 px-2.5">${fmtInt(tot.h10_30)}</td>
+          <td class="py-2 px-2.5 text-emerald-800">${fmtInt(tot.saved30)}</td>
+          <td class="py-2 px-2.5 text-emerald-800">${fmtPct(tot.saved30, tot.total)}</td>
+          <td class="py-2 px-2.5 text-rose-800">${fmtInt(tot.rem30)}</td>
+        </tr>
+      `;
+    }
+
+    function renderRegionBreakdown(data) {
+      const priority = ['JAKARTA ARBI', 'JABEKA', 'D.I. YOGYAKARTA'];
+      const uniqueRegs = [...new Set(data.map(r => r.customRegion))];
+      const sortedRegs = [
+        ...priority.filter(r => uniqueRegs.includes(r)),
+        ...uniqueRegs.filter(r => !priority.includes(r)).sort((a, b) => {
+          const cntA = data.filter(x => x.customRegion === a).length;
+          const cntB = data.filter(x => x.customRegion === b).length;
+          return cntB - cntA;
+        })
+      ];
+
+      const tbody = document.getElementById('regionBody');
+      tbody.innerHTML = '';
+
+      sortedRegs.forEach(reg => {
+        const subset = data.filter(r => r.customRegion === reg);
+        const s = calcBucketStats(subset);
+        const isCustom = priority.includes(reg);
+        tbody.innerHTML += `
+          <tr class="hover:bg-slate-50 ${isCustom ? 'bg-blue-50/20' : ''}">
+            <td class="py-2 px-2.5 text-left font-semibold text-slate-800">${reg}</td>
+            <td class="py-2 px-2.5 font-bold">${fmtInt(s.total)}</td>
+            <td class="py-2 px-2.5">${fmtInt(s.h0_2)}</td>
+            <td class="py-2 px-2.5">${fmtInt(s.h3)}</td>
+            <td class="py-2 px-2.5">${fmtInt(s.h4)}</td>
+            <td class="py-2 px-2.5">${fmtInt(s.h5_9)}</td>
+            <td class="py-2 px-2.5">${fmtInt(s.h10_30)}</td>
+            <td class="py-2 px-2.5 font-bold text-emerald-700 bg-emerald-50/40">${fmtInt(s.saved30)}</td>
+            <td class="py-2 px-2.5 font-bold text-emerald-700 bg-emerald-50/40">${fmtPct(s.saved30, s.total)}</td>
+            <td class="py-2 px-2.5 font-bold text-rose-700 bg-rose-50/40">${fmtInt(s.rem30)}</td>
+          </tr>
+        `;
+      });
+
+      const tot = calcBucketStats(data);
+      document.getElementById('regionFoot').innerHTML = `
+        <tr>
+          <td class="py-2 px-2.5 text-left">Grand Total</td>
+          <td class="py-2 px-2.5">${fmtInt(tot.total)}</td>
+          <td class="py-2 px-2.5">${fmtInt(tot.h0_2)}</td>
+          <td class="py-2 px-2.5">${fmtInt(tot.h3)}</td>
+          <td class="py-2 px-2.5">${fmtInt(tot.h4)}</td>
+          <td class="py-2 px-2.5">${fmtInt(tot.h5_9)}</td>
+          <td class="py-2 px-2.5">${fmtInt(tot.h10_30)}</td>
+          <td class="py-2 px-2.5 text-emerald-800">${fmtInt(tot.saved30)}</td>
+          <td class="py-2 px-2.5 text-emerald-800">${fmtPct(tot.saved30, tot.total)}</td>
+          <td class="py-2 px-2.5 text-rose-800">${fmtInt(tot.rem30)}</td>
+        </tr>
+      `;
+    }
+
+    function renderCohortPaymentDaily(data) {
+      const headerEl = document.getElementById('cohortDailyHeader');
+      const bodyEl = document.getElementById('cohortDailyBody');
+      const footEl = document.getElementById('cohortDailyFoot');
+
+      let hCols = `<th class="py-2 px-2.5 text-center border-r border-slate-300 sticky-col">Tgl Cohort</th>`;
+      hCols += `<th class="py-2 px-2 bg-slate-200/70">Total Cohort</th>`;
+      for (let d = 0; d <= 30; d++) {
+        const bg = d === 3 ? 'bg-indigo-100/80 text-indigo-900' :
+                   d === 4 ? 'bg-amber-100/80 text-amber-900' :
+                   (d >= 5 && d <= 9) ? 'bg-blue-100/80 text-blue-900' :
+                   (d >= 10) ? 'bg-emerald-100/60 text-emerald-900' : '';
+        hCols += `<th class="py-2 px-1.5 ${bg}">H+${d}</th>`;
+      }
+      hCols += `<th class="py-2 px-2 bg-emerald-100 text-emerald-900">Saved ≤30d</th>`;
+      hCols += `<th class="py-2 px-2 bg-emerald-100 text-emerald-900">Save Rate</th>`;
+      hCols += `<th class="py-2 px-2 bg-amber-50 text-amber-900">&gt; H+30</th>`;
+      hCols += `<th class="py-2 px-2 bg-rose-50 text-rose-900">Unpaid</th>`;
+      headerEl.innerHTML = hCols;
+
+      const colSum = {
+        total: 0,
+        days: new Array(31).fill(0),
+        saved30: 0,
+        gt30: 0,
+        unpaid: 0
+      };
+
+      bodyEl.innerHTML = '';
+
+      for (let day = 1; day <= 31; day++) {
+        const dayRecords = data.filter(r => getActiveDay(r) === day);
+        const totalDay = dayRecords.length;
+        const dArr = new Array(31).fill(0);
+        let saved30 = 0;
+        let gt30 = 0;
+        let unpaid = 0;
+
+        dayRecords.forEach(r => {
+          if (r.daysToPay === null) {
+            unpaid++;
+          } else if (r.daysToPay <= 30) {
+            dArr[r.daysToPay]++;
+            saved30++;
+          } else {
+            gt30++;
+          }
+        });
+
+        colSum.total += totalDay;
+        for (let i = 0; i <= 30; i++) colSum.days[i] += dArr[i];
+        colSum.saved30 += saved30;
+        colSum.gt30 += gt30;
+        colSum.unpaid += unpaid;
+
+        const maxDayVal = Math.max(...dArr, 1);
+        const dayCells = dArr.map(val => {
+          if (val === 0) return `<td class="py-1.5 px-1.5 text-slate-300">-</td>`;
+          const ratio = val / maxDayVal;
+          const bg = ratio > 0.65 ? 'bg-emerald-200/70 font-bold text-emerald-950' :
+                     ratio > 0.30 ? 'bg-emerald-100/60 font-semibold text-emerald-900' :
+                     'bg-emerald-50/40 text-slate-800';
+          return `<td class="py-1.5 px-1.5 ${bg}">${fmtInt(val)}</td>`;
+        }).join('');
+
+        bodyEl.innerHTML += `
+          <tr class="hover:bg-blue-50/40">
+            <td class="py-1.5 px-2.5 text-center font-bold text-slate-800 border-r border-slate-200 sticky-col">${day}</td>
+            <td class="py-1.5 px-2 font-bold bg-slate-50">${fmtInt(totalDay)}</td>
+            ${dayCells}
+            <td class="py-1.5 px-2 font-bold text-emerald-700 bg-emerald-50/50">${fmtInt(saved30)}</td>
+            <td class="py-1.5 px-2 font-bold text-emerald-700 bg-emerald-50/50">${fmtPct(saved30, totalDay)}</td>
+            <td class="py-1.5 px-2 text-amber-700 bg-amber-50/30">${gt30 > 0 ? fmtInt(gt30) : '-'}</td>
+            <td class="py-1.5 px-2 font-semibold text-rose-700 bg-rose-50/30">${unpaid > 0 ? fmtInt(unpaid) : '-'}</td>
+          </tr>
+        `;
+      }
+
+      footEl.innerHTML = `
+        <tr>
+          <td class="py-2 px-2.5 text-center border-r border-slate-300 sticky-col">Grand Total</td>
+          <td class="py-2 px-2">${fmtInt(colSum.total)}</td>
+          ${colSum.days.map(v => `<td class="py-2 px-1.5">${fmtInt(v)}</td>`).join('')}
+          <td class="py-2 px-2 text-emerald-900 bg-emerald-100/70">${fmtInt(colSum.saved30)}</td>
+          <td class="py-2 px-2 text-emerald-900 bg-emerald-100/70">${fmtPct(colSum.saved30, colSum.total)}</td>
+          <td class="py-2 px-2 text-amber-900">${fmtInt(colSum.gt30)}</td>
+          <td class="py-2 px-2 text-rose-900">${fmtInt(colSum.unpaid)}</td>
+        </tr>
+      `;
+    }
+
+    function renderDailyH0toH30(data) {
+      const total = data.length;
+      const dailyPaid = new Array(31).fill(0);
+
+      data.forEach(r => {
+        if (r.daysToPay !== null && r.daysToPay >= 0 && r.daysToPay <= 30) {
+          dailyPaid[r.daysToPay]++;
+        }
+      });
+
+      let remainingFreeze = total;
+      let cumulativePaid = 0;
+
+      const labels = [];
+      const paidSeries = [];
+      const remPctSeries = [];
+      const cumSavePctSeries = [];
+      const barColors = [];
+
+      const tbody = document.getElementById('dailyCohortBody');
+      tbody.innerHTML = '';
+
+      for (let d = 0; d <= 30; d++) {
+        const paidToday = dailyPaid[d];
+        const remStart = remainingFreeze;
+        cumulativePaid += paidToday;
+        remainingFreeze -= paidToday;
+
+        const batchInfo = getBatchTag(d);
+        labels.push(`H+${d}`);
+        paidSeries.push(paidToday);
+        remPctSeries.push(total > 0 ? Number(((remStart / total) * 100).toFixed(1)) : 0);
+        cumSavePctSeries.push(total > 0 ? Number(((cumulativePaid / total) * 100).toFixed(1)) : 0);
+        barColors.push(batchInfo.hex);
+
+        tbody.innerHTML += `
+          <tr class="hover:bg-slate-50">
+            <td class="py-1.5 px-2.5 text-center font-bold text-slate-800 border-r border-slate-200">H+${d}</td>
+            <td class="py-1.5 px-2.5 text-left border-r border-slate-200">
+              <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold ${batchInfo.badge}">${batchInfo.label}</span>
+            </td>
+            <td class="py-1.5 px-2.5 font-semibold text-slate-800">${fmtInt(remStart)}</td>
+            <td class="py-1.5 px-2.5 text-slate-500">${fmtPct(remStart, total)}</td>
+            <td class="py-1.5 px-2.5 font-bold text-emerald-700 bg-emerald-50/40">${fmtInt(paidToday)}</td>
+            <td class="py-1.5 px-2.5 text-emerald-600 bg-emerald-50/40">${fmtPct(paidToday, total)}</td>
+            <td class="py-1.5 px-2.5 font-semibold text-blue-700 bg-blue-50/40">${fmtInt(cumulativePaid)}</td>
+            <td class="py-1.5 px-2.5 font-bold text-blue-700 bg-blue-50/40">${fmtPct(cumulativePaid, total)}</td>
+          </tr>
+        `;
+      }
+
+      const ctx = document.getElementById('trendChart').getContext('2d');
+      if (trendChartObj) trendChartObj.destroy();
+
+      trendChartObj = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [
+            {
+              type: 'bar',
+              label: 'Bayar Hari Ini (Absolut)',
+              data: paidSeries,
+              backgroundColor: barColors,
+              borderRadius: 4,
+              yAxisID: 'y',
+              datalabels: {
+                display: ctx => ctx.dataset.data[ctx.dataIndex] > 0,
+                anchor: 'end',
+                align: 'top',
+                font: { size: 9, weight: 'bold' },
+                color: '#334155',
+                formatter: v => fmtInt(v)
+              }
+            },
+            {
+              type: 'line',
+              label: 'Sisa Cohort (%)',
+              data: remPctSeries,
+              borderColor: '#e11d48',
+              backgroundColor: '#e11d48',
+              borderWidth: 2,
+              pointRadius: 2,
+              tension: 0.25,
+              yAxisID: 'y1',
+              datalabels: { display: false }
+            },
+            {
+              type: 'line',
+              label: 'Kumulatif Save Rate (%)',
+              data: cumSavePctSeries,
+              borderColor: '#059669',
+              backgroundColor: '#059669',
+              borderWidth: 2,
+              pointRadius: 2,
+              tension: 0.25,
+              yAxisID: 'y1',
+              datalabels: { display: false }
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { position: 'top', labels: { boxWidth: 12, font: { size: 11 } } }
+          },
+          scales: {
+            y: {
+              type: 'linear',
+              position: 'left',
+              beginAtZero: true,
+              grace: '15%',
+              title: { display: true, text: 'Pelanggan Bayar (Absolut)', font: { size: 10 } },
+              grid: { color: '#f1f5f9' }
+            },
+            y1: {
+              type: 'linear',
+              position: 'right',
+              min: 0,
+              max: 100,
+              title: { display: true, text: 'Persentase (%)', font: { size: 10 } },
+              grid: { drawOnChartArea: false }
+            },
+            x: {
+              ticks: { font: { size: 10 } },
+              grid: { display: false }
+            }
+          }
+        }
+      });
+    }
+
+    function renderCalendarMatrix(data) {
+      const monthSet = new Set();
+      data.forEach(r => monthSet.add(getActiveMonthKey(r)));
+      const months = Array.from(monthSet).sort();
+
+      document.getElementById('calMatrixHeader').innerHTML =
+        `<th class="py-2 px-3 text-center border-r border-slate-200">Tanggal</th>` +
+        months.map(m => `<th class="py-2 px-3">${formatMonthLabel(m)}</th>`).join('') +
+        `<th class="py-2 px-3 bg-slate-200">Grand Total</th>`;
+
+      const matrix = {};
+      for (let d = 1; d <= 31; d++) {
+        matrix[d] = {};
+        months.forEach(m => matrix[d][m] = 0);
+      }
+
+      data.forEach(r => {
+        const day = getActiveDay(r);
+        const mKey = getActiveMonthKey(r);
+        if (matrix[day] && matrix[day][mKey] !== undefined) {
+          matrix[day][mKey]++;
+        }
+      });
+
+      const colTotals = Object.fromEntries(months.map(m => [m, 0]));
+      let grandTotal = 0;
+      const tbody = document.getElementById('calMatrixBody');
+      tbody.innerHTML = '';
+
+      for (let d = 1; d <= 31; d++) {
+        let rowSum = 0;
+        const tds = months.map(m => {
+          const val = matrix[d][m];
+          colTotals[m] += val;
+          rowSum += val;
+          return `<td class="py-1.5 px-3">${val > 0 ? fmtInt(val) : '-'}</td>`;
+        }).join('');
+        grandTotal += rowSum;
+
+        tbody.innerHTML += `
+          <tr class="hover:bg-blue-50/40">
+            <td class="py-1.5 px-3 text-center font-bold text-slate-700 border-r border-slate-200">${d}</td>
+            ${tds}
+            <td class="py-1.5 px-3 font-bold bg-slate-50">${fmtInt(rowSum)}</td>
+          </tr>
+        `;
+      }
+
+      document.getElementById('calMatrixFoot').innerHTML = `
+        <tr>
+          <td class="py-2 px-3 text-center border-r border-slate-300">Grand Total</td>
+          ${months.map(m => `<td class="py-2 px-3">${fmtInt(colTotals[m])}</td>`).join('')}
+          <td class="py-2 px-3 bg-slate-300">${fmtInt(grandTotal)}</td>
+        </tr>
+      `;
+    }
+
+    function renderEmailSummary(filtered, trend3MoData, activeFilters) {
+      if (!filtered.length || !trend3MoData) return;
+
+      const { statsByMonth, maxDayLatest, insights } = trend3MoData;
+      const povLabel = currentPOV === 'FROZEN' ? 'POV: Frozen Date' : 'POV: Potential Churn (+30d)';
+      const cohortColTitle = currentPOV === 'FROZEN' ? 'Total Freeze' : 'Pot. Churn';
+      const periodLabel = activeFilters.mVal === 'ALL'
+        ? `All Periods (${statsByMonth.map(m => m.label).join(' – ')})`
+        : formatMonthLabel(activeFilters.mVal);
+      const regLabel = activeFilters.rVal === 'ALL' ? 'All Regions' : activeFilters.rVal;
+      const spdLabel = activeFilters.spVal === 'ALL' ? 'All Speeds' : activeFilters.spVal;
+
+      document.getElementById('emailSubjectInput').value =
+        `[CVM Report] Customer Waterfall & 3-Month Trend [${povLabel}] (${periodLabel} | ${regLabel})`;
+
+      const tblStyle = `border-collapse: collapse; width: 100%; font-family: Arial, sans-serif; font-size: 12px; margin-bottom: 18px;`;
+      const thStyle = `border: 1px solid #cbd5e1; background-color: #f1f5f9; padding: 6px 8px; text-align: right; font-weight: bold; color: #1e293b;`;
+      const thLeftStyle = `border: 1px solid #cbd5e1; background-color: #f1f5f9; padding: 6px 8px; text-align: left; font-weight: bold; color: #1e293b;`;
+      const tdStyle = `border: 1px solid #cbd5e1; padding: 6px 8px; text-align: right; color: #334155;`;
+      const tdLeftStyle = `border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; color: #1e293b;`;
+
+      let trendHeaders = `<th style="${thLeftStyle}">Metrik Performa (${povLabel})</th>` +
+        statsByMonth.map(m => `<th style="${thStyle}">${m.label}</th>`).join('');
+      if (statsByMonth.length === 3) {
+        trendHeaders += `<th style="${thStyle}">Tren (${statsByMonth[1].label} vs ${statsByMonth[0].label})</th>`;
+      }
+      if (statsByMonth.length >= 2) {
+        trendHeaders += `<th style="${thStyle} background-color:#eff6ff;">Tren (${statsByMonth[statsByMonth.length - 1].label} vs ${statsByMonth[statsByMonth.length - 2].label})</th>`;
+      }
+
+      const emailDelta = (curr, prev, isPctPt = false, invertGood = false) => {
+        const diff = curr - prev;
+        if (Math.abs(diff) < 0.05) return `<span style="color:#64748b;">STABIL (0)</span>`;
+        const isUp = diff > 0;
+        const isGood = invertGood ? !isUp : isUp;
+        const color = isGood ? '#047857' : '#be123c';
+        const label = isUp ? 'NAIK' : 'TURUN';
+        if (isPctPt) return `<span style="color:${color}; font-weight:bold;">${label} ${isUp ? '+' : ''}${diff.toFixed(1)} pts</span>`;
+        const pct = prev > 0 ? ((diff / prev) * 100).toFixed(1) : '0.0';
+        return `<span style="color:${color}; font-weight:bold;">${label} ${isUp ? '+' : ''}${fmtInt(diff)} (${isUp ? '+' : ''}${pct}%)</span>`;
+      };
+
+      const mRowsDef = [
+        { name: `Total ${cohortColTitle}`, fn: s => s.total, fmt: v => fmtInt(v), pt: false, inv: true, bold: true },
+        { name: 'Bayar Organic (H+0 – H+2)', fn: s => s.h0_2, fmt: (v, s) => `${fmtInt(v)} (${fmtPct(v, s.total)})`, pt: false, inv: false },
+        { name: 'Bayar Voice Bot (H+3)', fn: s => s.h3, fmt: (v, s) => `${fmtInt(v)} (${fmtPct(v, s.total)})`, pt: false, inv: false },
+        { name: 'Bayar Jeda (H+4)', fn: s => s.h4, fmt: (v, s) => `${fmtInt(v)} (${fmtPct(v, s.total)})`, pt: false, inv: false },
+        { name: 'Bayar PDS Retention (H+5 – H+9)', fn: s => s.h5_9, fmt: (v, s) => `${fmtInt(v)} (${fmtPct(v, s.total)})`, pt: false, inv: false },
+        { name: 'Bayar Batch Visit (H+10 – H+30)', fn: s => s.h10_30, fmt: (v, s) => `${fmtInt(v)} (${fmtPct(v, s.total)})`, pt: false, inv: false },
+        { name: 'Total Saved (≤ H+30)', fn: s => s.saved30, fmt: v => fmtInt(v), pt: false, inv: false, bold: true, bg: '#ecfdf5' },
+        { name: 'Save Rate (≤ H+30 %)', fn: s => s.saveRate, fmt: v => `${v.toFixed(1)}%`, pt: true, inv: false, bold: true, bg: '#d1fae5' },
+        { name: 'Sisa Unsaved (> H+30)', fn: s => s.rem30, fmt: (v, s) => `${fmtInt(v)} (${fmtPct(v, s.total)})`, pt: false, inv: true, bold: true, bg: '#fff1f2' }
+      ];
+
+      const trendRowsHtml = mRowsDef.map(m => {
+        const bgStyle = m.bg ? `background-color:${m.bg};` : '';
+        const fwStyle = m.bold ? 'font-weight:bold;' : '';
+        let tds = statsByMonth.map(item => `<td style="${tdStyle} ${bgStyle} ${fwStyle}">${m.fmt(m.fn(item.stats), item.stats)}</td>`).join('');
+        if (statsByMonth.length === 3) {
+          tds += `<td style="${tdStyle} ${bgStyle}">${emailDelta(m.fn(statsByMonth[1].stats), m.fn(statsByMonth[0].stats), m.pt, m.inv)}</td>`;
+        }
+        if (statsByMonth.length >= 2) {
+          tds += `<td style="${tdStyle} ${
